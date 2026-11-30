@@ -1,6 +1,6 @@
 ---
 name: manga-translator-scanlation
-description: "Pipeline completo para OCR, tradução com Dolphin 2.9 sem censura (Nuvem ou Local), limpeza inteligente de balões, diagramação (typesetting) responsiva, e criação de leitores web para mangás em japonês para português."
+description: "Pipeline completo para OCR, tradução com Dolphin 2.9 sem censura (Nuvem ou Local), limpeza inteligente de balões, diagramação (typesetting) responsiva, e criação de leitores web para mangás em outras línguas para português."
 risk: low
 source: local
 date_added: "2026-09-21"

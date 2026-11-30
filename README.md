@@ -20,6 +20,23 @@ Plataforma profissional de scanlation para tradução, OCR e diagramação de ma
 2. **Agente 2 (Sintetizador Literário & Narrativo):** Analisa a cena completa, concordância de gênero estrita, dinâmicas interpessoais e gírias de scanlation brasileira sem censura, respeitando rigorosamente a capacidade calculada pelo Agente 1.
 3. **Gerenciador de Biblioteca & Perfil Persistente (Novo no v0.2.0):** Exclusão direta de obras com um clique, e retenção permanente de chaves de API com sincronização híbrida entre Google Drive e navegador.
 
+
+## 🗺️ Como o sistema funciona
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/arquitetura-dark.png">
+  <img src="docs/arquitetura.png" alt="Fluxo do Manga Studio: o usuário abre o Manga Studio (Flask) pelo navegador; a página passa pelo OCR (PP-OCRv6), pela junção e limpeza dos balões (OpenCV), pela tradução, pela diagramação em português e sai como leitor + CBZ, salvo no Google Drive. A tradução usa Ollama, Groq, OpenRouter ou Gemini, com o Google Tradutor como último recurso. O GitHub Actions monta o .exe e publica em Releases." width="100%">
+</picture>
+
+1. **Manga Studio:** você abre pelo navegador (no PC com o `.exe` ou no Google Colab) e escolhe o capítulo.
+2. **OCR:** lê o texto original de cada página (japonês, coreano, chinês ou inglês).
+3. **Balões:** junta os pedaços de uma mesma fala, descobre o balão de cada uma e limpa o texto antigo.
+4. **Tradução:** manda as falas para a IA disponível. Quando a cota de uma acaba, passa para a próxima (Ollama, Groq, OpenRouter, Gemini) e só usa o Google Tradutor em último caso.
+5. **Diagramação:** escreve o português dentro do balão, no tamanho e formato certos.
+6. **Saída:** gera o leitor (`leitor.html`) e o arquivo `.cbz`, salvos na pasta do capítulo ou no Google Drive.
+
+A cada versão nova, o GitHub Actions monta o `MangaStudio.exe` e publica em [Releases](https://github.com/Jos9011/SKILL-TRADUCAO-MANGA/releases). O diagrama pode ser editado em [`docs/arquitetura.html`](docs/arquitetura.html).
+
 ---
 
 ## 🪟 Baixar para Windows (.exe, sem instalar Python)

@@ -6,9 +6,9 @@ source: local
 date_added: "2026-09-21"
 ---
 
-# Manga Studio v0.8.8 Beta - Tradutor & Editor de Mangás (PT-BR) 🚀
+# Manga Studio v0.8.9 Beta - Tradutor & Editor de Mangás (PT-BR) 🚀
 
-[![Versão](https://img.shields.io/badge/versão-v0.8.8--beta-brightgreen.svg)](#)
+[![Versão](https://img.shields.io/badge/versão-v0.8.9--beta-brightgreen.svg)](#)
 [![Abrir Web App Mobile no Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Jos9011/SKILL-TRADUCAO-MANGA/blob/main/Colab_Manga_WebUI.ipynb)
 [![Colorir Mangás com GPU no Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Jos9011/SKILL-TRADUCAO-MANGA/blob/main/Colab_Colorir_Manga.ipynb)
 [![Treinar IA Própria (Unsloth) no Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Jos9011/SKILL-TRADUCAO-MANGA/blob/main/Colab_Treinar_Qwen_Manga.ipynb)
@@ -114,6 +114,13 @@ Para traduzir obras adultas (+18), ecchi ou com violência sem censura e **sem e
 * **Quadros de narração estreitos (`typography_ptbr.py`):** quadros altos e estreitos aceitam mais de 8 linhas, e o último recurso nunca passa da largura do quadro (antes o texto podia sair numa linha só, minúscula, atravessando a página).
 * **Busca na Biblioteca:** campo de busca fixo no topo da aba Biblioteca que procura nas obras traduzidas e nas originais, ignorando maiúsculas, acentos e pontuação e aceitando as palavras em qualquer ordem ("gal kuro" ou "toshiue ch1" encontram "Toshiue no Kuro Gal ... Ch.1"). Mostra quantas obras foram encontradas, avisa quando nada foi encontrado e tem botão ✕ (ou ESC) para limpar. A janela de escolher obra do Google Drive usa a mesma busca.
 * **Texto solto sobre o desenho e créditos (v0.7.10):** texto fora de balão com contorno branco por cima da arte (ex.: "HERE! PJS!") não vira mais um retângulo branco: as letras são apagadas, o desenho é recomposto (inpainting) e a tradução é escrita no mesmo lugar com contorno branco. Créditos de scan ("TRANSLATED BY DOUJINS.COM", "discord.gg", "Traduzido por ...") ficam intactos, sem tradução. Palavras compostas quebradas na linha ("STATE-OF-" / "THE-ART") mantêm o hífen.
+* **Proteções de segurança (v0.8.9):** resultado de uma auditoria de segurança do código.
+  * **No PC:** o Studio só atende pedidos feitos pelo próprio endereço (`http://127.0.0.1:5050` ou `localhost`). Pedidos que alteram dados e vêm de outro site aberto no navegador são recusados.
+  * **Arquivos baixados:** do ZIP/CBZ só as imagens são extraídas, e o leitor (`leitor.html`) é sempre gerado pelo próprio Studio.
+  * **Nomes de arquivo e pasta** são tratados com segurança nos cards da Biblioteca, e um envio nunca sai da pasta de uploads.
+  * **Abrir leitor, pasta e CBZ** só funciona dentro das pastas de mangás configuradas.
+  * A tela de Cotas recebe as chaves Groq já mascaradas.
+  * Abra o Studio sempre por `http://127.0.0.1:5050` (ou pelo link com token no Colab). Um endereço diferente apontando para o PC recebe "Endereço não reconhecido".
 * **Ajustes medidos em páginas reais (v0.8.8):** comparando 5 páginas originais em japonês com a tradução.
   * **Efeito sonoro já em letras latinas** ("HUG!!", "OK!") numa obra japonesa/coreana/chinesa fica como no original. Antes era apagado com mancha e "ABRAÇO!" escrito por cima.
   * **Coluna que o OCR não achava** dentro de um balão com fala ("どーしても" ao lado de "見たいの!!") agora é resgatada e traduzida junto.

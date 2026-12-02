@@ -10,6 +10,7 @@
       <a href="#set-backup">Chaves e backup</a>
       <a href="#set-translation">Tradução</a>
       <a href="#set-folders">Pastas</a>
+      <a href="#set-destination">Onde salvar</a>
       <a href="#set-groq">Groq</a>
       <a href="#set-openrouter">OpenRouter</a>
       <a href="#set-vision">Leitura por imagem</a>
@@ -80,6 +81,61 @@
             </div>
             <span class="field-hint">Recebe as pastas traduzidas, o leitor e os CBZ.</span>
           </div>
+        </div>
+      </section>
+
+      <section class="settings-section" id="set-destination">
+        <h2>Onde salvar as traduções</h2>
+        <p>Além da pasta Traduzidos (ou do Google Drive), o Studio pode enviar cada capítulo para um servidor SFTP, como o <b>NebulaFTP</b>, que guarda os arquivos no Telegram. No NebulaFTP, use a porta SFTP (2222) e o login criado no painel web.</p>
+        <div class="settings-grid-2">
+          <div>
+            <label class="option-label" for="cfg-save-destination">Destino</label>
+            <select id="cfg-save-destination" onchange="updateSftpFieldsVisibility()">
+              <option value="pasta">Só na pasta Traduzidos / Google Drive</option>
+              <option value="nebula">Só no NebulaFTP / SFTP (não ocupa o Drive)</option>
+              <option value="ambos">Na pasta e no NebulaFTP / SFTP</option>
+            </select>
+          </div>
+          <div class="sftp-field">
+            <label class="option-label" for="cfg-sftp-send">O que enviar</label>
+            <select id="cfg-sftp-send">
+              <option value="ambos">CBZ e pasta com as páginas</option>
+              <option value="cbz">Só o CBZ</option>
+              <option value="pasta">Só a pasta com as páginas</option>
+            </select>
+          </div>
+          <div class="sftp-field">
+            <label class="option-label" for="cfg-sftp-host">Endereço do servidor</label>
+            <input type="text" id="cfg-sftp-host" class="mono" placeholder="127.0.0.1 (no PC) ou meu-servidor.com">
+            <span class="field-hint">No Colab, 127.0.0.1 é o próprio Colab: use um endereço que a internet alcance.</span>
+          </div>
+          <div class="sftp-field">
+            <label class="option-label" for="cfg-sftp-port">Porta</label>
+            <input type="text" id="cfg-sftp-port" class="mono" value="2222" inputmode="numeric" maxlength="5">
+          </div>
+          <div class="sftp-field">
+            <label class="option-label" for="cfg-sftp-user">Usuário</label>
+            <input type="text" id="cfg-sftp-user" autocomplete="off">
+          </div>
+          <div class="sftp-field">
+            <label class="option-label" for="cfg-sftp-password">Senha</label>
+            <input type="password" id="cfg-sftp-password" autocomplete="new-password" placeholder="(deixe vazio para manter a salva)">
+          </div>
+          <div class="sftp-field">
+            <label class="option-label" for="cfg-sftp-remote-dir">Pasta no servidor</label>
+            <input type="text" id="cfg-sftp-remote-dir" class="mono" value="/MANGAS [PT-BR]">
+          </div>
+          <div class="sftp-field">
+            <label class="option-label" for="cfg-sftp-keep-local">Cópia local (destino só SFTP)</label>
+            <select id="cfg-sftp-keep-local">
+              <option value="true">Manter a cópia na pasta de envio</option>
+              <option value="false">Apagar depois de enviar (mantém só o cache)</option>
+            </select>
+          </div>
+        </div>
+        <div class="settings-row sftp-field" style="margin-top: 14px;">
+          <button class="btn-secondary" onclick="testSftpConnection()">Testar conexão</button>
+          <span id="sftp-test-result"></span>
         </div>
       </section>
 
@@ -213,14 +269,14 @@
       </section>
 
       <section class="settings-section" id="set-about">
-        <h2>Sobre <span class="tag">{{ app_version | default('v0.8.9 Beta') }}</span></h2>
+        <h2>Sobre <span class="tag">{{ app_version | default('v0.8.10 Beta') }}</span></h2>
         <p>Manga Studio traduz mangás, manhwas e PDFs para português do Brasil: lê o texto, traduz com contexto da obra, limpa os balões e escreve a tradução no lugar.</p>
         <div class="about-grid">
           <div><h4>Leitura da página</h4><p>Acha os balões, a ordem de leitura e quanto texto cabe em cada um.</p></div>
           <div><h4>Tradução com contexto</h4><p>Lê a página inteira, respeita gênero, apelidos e gírias de scanlation.</p></div>
           <div><h4>Nuvem ou local</h4><p>Groq e OpenRouter na nuvem, ou Ollama no PC e no Colab.</p></div>
         </div>
-        <p class="about-foot">Versão {{ app_version_code | default('0.8.9-beta') }}</p>
+        <p class="about-foot">Versão {{ app_version_code | default('0.8.10-beta') }}</p>
       </section>
     </div>
   </div>

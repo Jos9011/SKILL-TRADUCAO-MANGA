@@ -78,6 +78,8 @@ import auto_translate
 import drive_helper
 import job_control
 import security_guard  # Host/origem do pedido, nomes de upload e arquivos servidos (v0.8.9)
+import remote_storage  # destino das traduções: pasta, SFTP/NebulaFTP ou os dois (v0.8.10)
+import sftp_routes
 
 job_ctrl = job_control.JobController()
 
@@ -92,8 +94,8 @@ app.jinja_env.auto_reload = True
 try:
     from version import __version__, __version_name__, get_version_info
 except Exception:
-    __version__ = "0.8.9-beta"
-    __version_name__ = "v0.8.9 Beta"
+    __version__ = "0.8.10-beta"
+    __version_name__ = "v0.8.10 Beta"
 
 APP_VERSION = __version__
 APP_VERSION_NAME = __version_name__
@@ -141,7 +143,7 @@ def _persist_access_token(resp):
 
 def _allowed_roots():
     """Pastas onde o Studio pode ler, baixar ou apagar obras."""
-    roots = [BASE_MANGAS_DIR, globals().get("UPLOAD_DIR")]
+    roots = [BASE_MANGAS_DIR, globals().get("UPLOAD_DIR"), remote_storage.staging_dir(DATA_DIR)]
     try:
         cfg = auto_translate.load_config()
         roots += [cfg.get("raw_mangas_dir"), cfg.get("translated_mangas_dir")]
@@ -190,6 +192,8 @@ def is_path_allowed(path, allow_root_itself=False):
 
 def _forbidden():
     return jsonify({"success": False, "error": "Caminho fora das pastas de mangás permitidas."}), 403
+
+app.register_blueprint(sftp_routes.make_blueprint(lambda: auto_translate.load_config(), is_path_allowed, DATA_DIR))
 
 @app.context_processor
 def inject_version():
@@ -890,6 +894,9 @@ def api_library():
 
     trans_scan_folders = [trans_dir] if trans_dir else []
     raw_scan_folders = [raw_dir] if raw_dir else []
+    _staging = remote_storage.staging_dir(DATA_DIR)  # capítulos montados para envio ao SFTP
+    if os.path.isdir(_staging):
+        trans_scan_folders.append(_staging)
 
     roots = drive_helper.find_drive_roots()
     for r in roots:

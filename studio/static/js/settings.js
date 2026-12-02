@@ -73,6 +73,7 @@ async function loadConfig() {
     if (document.getElementById('cfg-translated-mangas-dir')) {
       document.getElementById('cfg-translated-mangas-dir').value = currentConfig.translated_mangas_dir || 'C:\\Users\\ja329\\OneDrive\\Documentos\\MANGAS';
     }
+    if (typeof loadSftpSettings === 'function') loadSftpSettings(currentConfig);
 
     // Auto-sincronização com o perfil permanente salvo no navegador (localStorage)
     const hasServerKeys = (currentConfig.groq_api_keys && currentConfig.groq_api_keys.length > 0) ||
@@ -200,6 +201,8 @@ async function saveConfig(showProfileMsg = false) {
     if (transEl && transEl.value.trim()) {
       currentConfig.translated_mangas_dir = transEl.value.trim();
     }
+
+    if (typeof collectSftpSettings === 'function') collectSftpSettings(currentConfig);
 
     if (!Array.isArray(currentConfig.groq_api_keys)) currentConfig.groq_api_keys = [];
     if (!Array.isArray(currentConfig.openrouter_api_keys)) currentConfig.openrouter_api_keys = [];

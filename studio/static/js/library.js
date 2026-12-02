@@ -34,6 +34,7 @@ function translatedCard(m) {
           <div class="card-more-menu">
             <button onclick="downloadCbz('${escapeQuotes(m.cbz_path || m.path)}')">Baixar CBZ</button>
             <button onclick="downloadFolderZip('${p}')">Baixar ZIP</button>
+            <button onclick="sendToSftp('${p}', '${name}')">Enviar ao NebulaFTP</button>
             <button onclick="colorizeExistingManga('${p}', '${name}', '${img}')">Colorir páginas</button>
             <button onclick="openAuditModal('${p}', '${name}')">Avaliar tradução</button>
             <hr>

@@ -251,7 +251,9 @@ class TestRoutes(SftpCase):
 
     def test_test_route_and_upload_route(self):
         client = self.server.app.test_client()
-        with mock.patch.object(self.server.auto_translate, "load_config", return_value=self.cfg()), \
+        kh = remote_storage.known_hosts_path(self.data)  # não grava na pasta de dados real
+        with mock.patch.object(remote_storage, "known_hosts_path", lambda _d: kh), \
+                mock.patch.object(self.server.auto_translate, "load_config", return_value=self.cfg()), \
                 mock.patch.object(self.server, "_allowed_roots", lambda: [os.path.realpath(os.path.dirname(self.out))]):
             r = client.post("/api/sftp/test", json={"sftp_password": ""})
             self.assertTrue(r.get_json()["ok"], r.get_json())

@@ -119,13 +119,20 @@ function updateHeaderAiPill(labelText, state = 'ok') {
 
 // UTILS
 function escapeHtml(text) {
-  if (!text) return '';
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  if (text === null || text === undefined) return '';
+  return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
+// Texto que vai dentro de '...' num atributo onclick="..." (v0.8.9): primeiro escapa para JS,
+// depois para HTML. O navegador decodifica as entidades antes de rodar o handler, então um nome
+// como  Ch2&#39;);alert(1);('  vira texto puro e não fecha a string.
 function escapeQuotes(text) {
-  if (!text) return '';
-  return text.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+  if (text === null || text === undefined) return '';
+  const js = String(text).replace(/\\/g, "\\\\").replace(/'/g, "\\'")
+    .replace(/\r/g, "\\r").replace(/\n/g, "\\n")
+    .replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+  return escapeHtml(js);
 }
 
 // PWA & APP WINDOW

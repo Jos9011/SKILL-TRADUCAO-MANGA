@@ -7,7 +7,7 @@
 ## 1. Identificação Geral do Projeto
 
 * **Nome do Sistema:** **Manga Studio (PT-BR)**
-* **Versão Oficial Atual:** **`v0.8.8 Beta` (`0.8.8-beta`)** / APK Android: **`v1.0.14-mobile` (versionCode 15)**
+* **Versão Oficial Atual:** **`v0.8.9 Beta` (`0.8.9-beta`)** / APK Android: **`v1.0.14-mobile` (versionCode 15)**
 * **Autor / Proprietário:** **Jos9011**
 * **Objetivo:** Plataforma completa de scanlation automatizado de alta fidelidade para mangás (japonês), manhwas (coreano), manhuas (chinês) e quadrinhos em inglês/espanhol com destino em **Português do Brasil (PT-BR)**.
 * **Repositórios Oficiais no GitHub:**
@@ -110,6 +110,35 @@ O sistema é dividido em submódulos cooperativos:
   * `_no_think()` acrescenta `/no_think` (chave oficial do Qwen3) à mensagem de sistema, ou à última do usuário, só em modelos qwen3, sem alterar a lista original.
   * `clean_answer()` remove `<think>…</think>` e descarta raciocínio sem fechamento.
   * O `qwen3:4b` atual do Ollama é o Qwen3-4B-Thinking-2507 (context length 262144, `thinking default true`): nem `think: false` nem `/no_think` desligam. O instalador agora usa `gemma3:4b`, e `pick_model` só escolhe `qwen3:4b`/`*-thinking*` se não houver outro modelo (a escolha do usuário em Configurações sempre vence).
+
+### A11. Proteções da auditoria de segurança (v0.8.9, `studio/security_guard.py`)
+* **Sintoma:** a auditoria (skill security-audit, perfil quick, commit `8dee259`) confirmou cinco problemas. Quase todos terminavam no mesmo ponto: alguém de fora conseguia ler as chaves de `/api/config`.
+  * HTML ou SVG de dentro de um CBZ baixado era servido no endereço do app.
+  * Nome de arquivo com `&#39;` escapava do `onclick` dos cards.
+  * Upload com nome `..` extraía na pasta de dados.
+  * `open_reader` e `thumb` driblavam `is_path_allowed`.
+  * No modo PC, o servidor não conferia Host nem origem (CSRF e DNS rebinding).
+* **Causa:**
+  * No modo sem token, a confiança vinha só do IP `127.0.0.1`.
+  * `extractall` extraía todo tipo de arquivo.
+  * `/read` servia qualquer arquivo que tivesse a marca `manga-studio-reader-v2`, e essa marca pode ser copiada.
+  * `escapeQuotes` não codificava para HTML.
+  * O filtro do nome de upload mantinha `..`.
+* **Solução:**
+  * **Portão do modo PC (`before_request` e `_is_local_request`):** o Host tem que ser `127.0.0.1`, `localhost` ou `[::1]`. Em métodos que alteram dados, `Sec-Fetch-Site` tem que ser `same-origin`/`none`, e `Origin` (se vier) tem que ter o mesmo host:porta. Pedidos sem esses cabeçalhos (curl, testes) continuam passando. O modo com token (Colab) não muda: o host do túnel é outro, e a proteção ali é o token com cookie `SameSite=Strict`.
+  * **Arquivos:** `extract_images_only` extrai só imagens. Em `/read`, `leitor.html` é apagado e gerado de novo a cada abertura (se não houver imagem, a resposta é 404). Fora o leitor, só imagens são servidas, com `nosniff` e `CSP sandbox`. A pasta também precisa passar por `is_path_allowed`.
+  * **Uploads:** `safe_child_dir` exige que o destino seja uma pasta filha direta de `UPLOAD_DIR`. Nomes vazios ou só com pontos viram `Manga_Upload`. O arquivo temporário recebe um nome com uuid. A pasta continua sem sufixo, para o envio em lotes cair sempre na mesma pasta.
+  * **Caminhos:** `open_reader`, `open_folder` (só pasta) e `open_cbz` (só `.cbz`) exigem `is_path_allowed`. `thumb` confere o arquivo que será aberto (`split_archive_path`, que recusa `..` e caminho absoluto depois de `::`).
+  * **JS (`core.js`):** `escapeHtml` também codifica aspas. `escapeQuotes` escapa para JS (inclusive quebras de linha e U+2028/2029) e depois para HTML.
+  * **Chaves:** `/api/status` devolve `key` mascarada. `GET /api/config` continua devolvendo as chaves completas, de propósito: a UI testa, salva e restaura o perfil de chaves no navegador (`profile.js`). Com o portão de Host/origem e o XSS fechados, só a própria página do Studio lê essa rota.
+* **Testes:** `tests/test_security_v089.py` (portão, uploads, CBZ, leitor, caminhos, miniatura, chave mascarada e `escapeQuotes` via node).
+* **Pendente (reforços, não falhas):**
+  * limite de tamanho dos uploads;
+  * cookie `Secure` atrás do túnel;
+  * `is_path_allowed` em `inspect_folder`, `drive/extract_all`, `rate_manga` e `audit_manga`;
+  * actions do CI fixadas por SHA;
+  * túnel do Ollama no Colab sem autenticação;
+  * área ainda não auditada: conteúdo de arquivo e OCR entrando nos prompts e na memória da IA.
 
 ### A10. Ajustes medidos nas páginas originais (v0.8.8, `ocr_recover.py`)
 * **Método:** o usuário mandou as págs. 11-15 originais (japonês) e a tradução dele (v0.8.6). Rodamos `process_manga` com o OCR real (PP-OCRv6_manga) e tradução fixa, comparando original x antes x agora.

@@ -77,6 +77,7 @@ if STUDIO_DIR not in sys.path:
 import auto_translate
 import drive_helper
 import job_control
+import security_guard  # Host/origem do pedido, nomes de upload e arquivos servidos (v0.8.9)
 
 job_ctrl = job_control.JobController()
 
@@ -91,8 +92,8 @@ app.jinja_env.auto_reload = True
 try:
     from version import __version__, __version_name__, get_version_info
 except Exception:
-    __version__ = "0.8.8-beta"
-    __version_name__ = "v0.8.8 Beta"
+    __version__ = "0.8.9-beta"
+    __version_name__ = "v0.8.9 Beta"
 
 APP_VERSION = __version__
 APP_VERSION_NAME = __version_name__
@@ -121,6 +122,11 @@ def _require_access_token():
         # Sem token: bloqueia qualquer acesso vindo de proxy/túnel público
         if any(h in request.headers for h in _TUNNEL_HEADERS) or request.remote_addr not in ("127.0.0.1", "::1"):
             return Response("Acesso remoto bloqueado: defina MANGA_STUDIO_TOKEN para usar o Studio fora deste computador.", status=403)
+        # O endereço 127.0.0.1 sozinho não basta: um site aberto no navegador também chega daqui (CSRF)
+        # e um domínio que aponta para 127.0.0.1 vira "o próprio Studio" (DNS rebinding).
+        problem = security_guard.local_request_problem(request.method, request.headers, request.host)
+        if problem:
+            return Response(problem, status=403)
         return None
     cand = request.args.get("token") or request.headers.get("X-Studio-Token") or request.cookies.get(TOKEN_COOKIE)
     if not _token_ok(cand):
@@ -327,8 +333,8 @@ def extract_manga_archive(archive_path, target_dir=None):
         
     os.makedirs(target_dir, exist_ok=True)
     
-    with zipfile.ZipFile(archive_path, 'r') as z:
-        z.extractall(target_dir)
+    # Só imagens: um leitor.html, SVG ou script dentro do arquivo baixado rodava com a autoridade do Studio
+    security_guard.extract_images_only(archive_path, target_dir)
         
     # Organização de subpastas aninhadas (se o ZIP tiver apenas uma subpasta interna com as imagens)
     subdirs = [os.path.join(target_dir, d) for d in os.listdir(target_dir) if os.path.isdir(os.path.join(target_dir, d))]
@@ -435,7 +441,7 @@ def check_single_groq_key(idx, key, models_to_check=None, deep=False):
     k_data = {
         "index": idx + 1,
         "masked_key": masked,
-        "key": key,
+        "key": masked,  # a chave completa não sai do servidor por /api/status
         "ok": False,
         "models": {}
     }
@@ -1006,24 +1012,28 @@ def serve_manga_reader(manga_id, filename="leitor.html"):
     if not folder or not os.path.exists(folder):
         return "Mangá não encontrado na memória do servidor. Por favor, volte à biblioteca e clique em Ler.", 404
         
-    leitor_p = os.path.join(folder, "leitor.html")
+    if not is_path_allowed(folder):
+        return _forbidden()
+    if not security_guard.reader_file_allowed(filename):
+        return "Arquivo não permitido no leitor.", 404
     if filename == "leitor.html":
-        needs_refresh = not os.path.exists(leitor_p)
-        if not needs_refresh:
-            try:
-                with open(leitor_p, "r", encoding="utf-8", errors="ignore") as lf:
-                    head_txt = lf.read(512)
-                if "manga-studio-reader-v2" not in head_txt:
-                    needs_refresh = True
-            except Exception:
-                pass
-        if needs_refresh:
-            try:
-                auto_translate.create_html_reader(folder, os.path.basename(folder))
-            except Exception:
-                pass
-        
-    return send_from_directory(folder, filename)
+        # Sempre gerado pelo próprio Studio: uma marca dentro do arquivo podia ser copiada por um
+        # leitor.html vindo de um CBZ baixado, que então era servido e rodava aqui.
+        leitor_p = os.path.join(folder, "leitor.html")
+        try:
+            if os.path.lexists(leitor_p):
+                os.remove(leitor_p)
+            auto_translate.create_html_reader(folder, os.path.basename(folder))
+        except Exception:
+            pass
+        if not os.path.isfile(leitor_p):  # sem imagens ou pasta só de leitura: nunca serve um leitor antigo
+            return "Não foi possível gerar o leitor desta pasta.", 404
+
+    resp = send_from_directory(folder, filename)
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    if filename != "leitor.html":
+        resp.headers["Content-Security-Policy"] = "sandbox; default-src 'none'"
+    return resp
 
 @app.route("/api/thumb")
 def api_thumb():
@@ -1031,10 +1041,15 @@ def api_thumb():
     img_path = request.args.get("path", "")
     if not img_path:
         return "", 404
-    if os.path.isfile(img_path) and not img_path.lower().endswith(('.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif', '.zip', '.cbz', '.pdf')):
+    try:
+        open_path, _inner = security_guard.split_archive_path(img_path)
+    except ValueError:
         return "", 400
-    # Acesso remoto (token ativo): só miniaturas das pastas de mangás
-    if ACCESS_TOKEN and not is_path_allowed(img_path):
+    if os.path.isfile(open_path) and not open_path.lower().endswith(('.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif', '.zip', '.cbz', '.pdf')):
+        return "", 400
+    # Acesso remoto (token ativo): só miniaturas das pastas de mangás. Confere o arquivo que será aberto
+    # (antes valia o texto inteiro "x.pdf::/../../MANGAS", que o realpath trazia para dentro da pasta).
+    if ACCESS_TOKEN and not is_path_allowed(open_path):
         return "", 403
 
     try:
@@ -1157,12 +1172,16 @@ def api_upload():
             file = request.files['zip_file']
             filename = file.filename or "manga_upload.zip"
             ext = os.path.splitext(filename)[1].lower()
-            base_name = os.path.splitext(filename)[0]
-            base_name = re.sub(r'[\\/*?:"<>|]', "", base_name).strip() or "Manga_Upload"
-            target_dir = os.path.join(UPLOAD_DIR, base_name)
+            try:
+                # Nome ".." levava a extração para a pasta de dados (config.json, código)
+                target_dir, base_name = security_guard.safe_child_dir(UPLOAD_DIR, os.path.splitext(filename)[0])
+            except ValueError as e:
+                return jsonify({"success": False, "error": str(e)}), 400
+            if not re.fullmatch(r"\.[A-Za-z0-9]{1,5}", ext or ".zip"):
+                ext = ".zip"
             os.makedirs(target_dir, exist_ok=True)
-            
-            arc_tmp = os.path.join(UPLOAD_DIR, f"tmp_{base_name}{ext or '.zip'}")
+
+            arc_tmp = os.path.join(UPLOAD_DIR, f"tmp_{uuid.uuid4().hex}{ext or '.zip'}")
             file.save(arc_tmp)
             try:
                 res_dir = extract_manga_archive(arc_tmp, target_dir)
@@ -1179,10 +1198,11 @@ def api_upload():
             
         # 2. Upload de Pasta / Várias Imagens (com suporte a lotes/chunks para evitar limites de timeout e payload)
         files = request.files.getlist("files[]")
-        folder_name = request.form.get("folder_name", "Manga_Upload").strip() or "Manga_Upload"
-        folder_name = re.sub(r'[\\/*?:"<>|]', "", folder_name).strip() or "Manga_Upload"
+        try:
+            target_dir, folder_name = security_guard.safe_child_dir(UPLOAD_DIR, request.form.get("folder_name", "Manga_Upload"))
+        except ValueError as e:
+            return jsonify({"success": False, "error": str(e)}), 400
         is_last = request.form.get("is_last", "true").lower() in ("true", "1")
-        target_dir = os.path.join(UPLOAD_DIR, folder_name)
         os.makedirs(target_dir, exist_ok=True)
         
         saved_count = 0
@@ -1586,6 +1606,8 @@ def api_open_reader():
     data = request.json or {}
     path = data.get("path", "")
     if path and os.path.exists(path):
+        if not is_path_allowed(path):
+            return _forbidden()
         folder = os.path.dirname(os.path.abspath(path)) if (os.path.isfile(path) and path.endswith(".html")) else os.path.abspath(path)
         m_id = get_manga_hash(folder)
         reader_url = f"/read/{m_id}/"
@@ -1611,7 +1633,10 @@ def api_launch_app_window():
 def api_open_folder():
     data = request.json or {}
     path = data.get("path", "")
-    if path and os.path.exists(path):
+    if path and os.path.isdir(path):
+        # Só pastas de mangá: os.startfile abre (e executa) qualquer arquivo no Windows
+        if not is_path_allowed(path):
+            return _forbidden()
         if hasattr(os, 'startfile'):
             try:
                 os.startfile(path)
@@ -1624,7 +1649,9 @@ def api_open_folder():
 def api_open_cbz():
     data = request.json or {}
     path = data.get("path", "")
-    if path and os.path.exists(path):
+    if path and os.path.isfile(path) and path.lower().endswith(".cbz"):
+        if not is_path_allowed(path):
+            return _forbidden()
         if hasattr(os, 'startfile'):
             try:
                 os.startfile(path)
@@ -2129,7 +2156,8 @@ def api_test_ollama():
 
 
 def _is_local_request():
-    return request.remote_addr in ("127.0.0.1", "::1") and not any(h in request.headers for h in _TUNNEL_HEADERS)
+    return (request.remote_addr in ("127.0.0.1", "::1") and not any(h in request.headers for h in _TUNNEL_HEADERS)
+            and security_guard.local_request_problem(request.method, request.headers, request.host) is None)
 
 
 @app.route("/api/shutdown", methods=["POST"])

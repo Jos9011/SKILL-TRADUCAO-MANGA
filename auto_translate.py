@@ -8580,6 +8580,16 @@ def process_manga(manga_dir, target_lang="pt-BR", ocr_mode="auto", force_ocr=Fal
         print(f"[!] Aviso: Não foi possível acessar pasta de destino padrão: {e}")
         base_drive_dir = os.path.dirname(manga_dir)
         
+    # Destino "só SFTP/NebulaFTP" (v0.8.10): monta o capítulo numa pasta local de envio (no Colab, fora
+    # do Google Drive, que pode estar cheio) e envia no final.
+    try:
+        import remote_storage
+        if remote_storage.settings(config)["dest"] == "nebula":
+            base_drive_dir = remote_storage.staging_dir(DATA_DIR)
+            os.makedirs(base_drive_dir, exist_ok=True)
+    except Exception as e:
+        print(f"[!] Aviso: destino SFTP ignorado ({e})")
+
     output_dir = os.path.join(base_drive_dir, f"{clean_name} [PT-BR]")
     os.makedirs(output_dir, exist_ok=True)
     
@@ -9332,6 +9342,14 @@ def process_manga(manga_dir, target_lang="pt-BR", ocr_mode="auto", force_ocr=Fal
     print(f"[*] Gerando arquivo .CBZ para leitura em tablets e celulares...")
     create_cbz_archive(output_dir, cbz_dest_path)
 
+    # 8. Envio para o servidor SFTP (NebulaFTP), se escolhido em Configurações
+    upload_info = None
+    try:
+        import remote_storage
+        upload_info = remote_storage.after_translation(config, output_dir, cbz_dest_path, DATA_DIR)
+    except Exception as e:
+        print(f"[!] Envio SFTP falhou ({type(e).__name__}); a cópia local foi mantida.")
+
     fallback_bubbles_count = len((engine_opts or {}).get("_fallback_originals", set()))
     exhausted_engines = sorted(list((engine_opts or {}).get("exhausted_engines", set())))
     fallback_reasons = list((engine_opts or {}).get("_fallback_reasons", []))[-5:]
@@ -9396,6 +9414,7 @@ def process_manga(manga_dir, target_lang="pt-BR", ocr_mode="auto", force_ocr=Fal
         "fallback_bubbles_count": fallback_bubbles_count,
         "exhausted_engines": exhausted_engines,
         "fallback_reasons": fallback_reasons,
+        "upload": upload_info,
     }
     if progress_cb:
         try:

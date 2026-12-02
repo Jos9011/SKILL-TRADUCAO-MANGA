@@ -20,3 +20,4 @@ manga_reviews.json
 /dist/
 crash.log
 /logs/
+.sftp_known_hosts

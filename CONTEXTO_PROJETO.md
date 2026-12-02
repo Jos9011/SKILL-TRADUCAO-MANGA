@@ -7,7 +7,7 @@
 ## 1. Identificação Geral do Projeto
 
 * **Nome do Sistema:** **Manga Studio (PT-BR)**
-* **Versão Oficial Atual:** **`v0.8.9 Beta` (`0.8.9-beta`)** / APK Android: **`v1.0.14-mobile` (versionCode 15)**
+* **Versão Oficial Atual:** **`v0.8.10 Beta` (`0.8.10-beta`)** / APK Android: **`v1.0.14-mobile` (versionCode 15)**
 * **Autor / Proprietário:** **Jos9011**
 * **Objetivo:** Plataforma completa de scanlation automatizado de alta fidelidade para mangás (japonês), manhwas (coreano), manhuas (chinês) e quadrinhos em inglês/espanhol com destino em **Português do Brasil (PT-BR)**.
 * **Repositórios Oficiais no GitHub:**
@@ -110,6 +110,21 @@ O sistema é dividido em submódulos cooperativos:
   * `_no_think()` acrescenta `/no_think` (chave oficial do Qwen3) à mensagem de sistema, ou à última do usuário, só em modelos qwen3, sem alterar a lista original.
   * `clean_answer()` remove `<think>…</think>` e descarta raciocínio sem fechamento.
   * O `qwen3:4b` atual do Ollama é o Qwen3-4B-Thinking-2507 (context length 262144, `thinking default true`): nem `think: false` nem `/no_think` desligam. O instalador agora usa `gemma3:4b`, e `pick_model` só escolhe `qwen3:4b`/`*-thinking*` se não houver outro modelo (a escolha do usuário em Configurações sempre vence).
+
+### A12. Destino das traduções: pasta, NebulaFTP/SFTP ou os dois (v0.8.10, `remote_storage.py`)
+* **Sintoma:** o Google Drive do usuário encheu e as traduções do Colab (gravadas em `MyDrive/MANGAS [PT-BR]`) não tinham outro lugar para ir.
+* **Causa:** `process_manga` só gravava em pasta local/Drive (`base_drive_dir`). Não havia destino remoto.
+* **Solução:**
+  * **NebulaFTP** (github.com/samucamg/NebulaFTP): guarda os arquivos num canal do Telegram e fala **SFTP** (asyncssh, porta 2222, só senha, chave ssh-ed25519). Não é FTP, então `ftplib` não serve: usamos `paramiko` (import tardio, com mensagem amigável se faltar).
+  * **Comportamento do NebulaFTP conferido no código dele:** `mkdir` não cria pastas intermediárias e dá erro se a pasta já existe (`ensure_remote_dirs` cria nível por nível). Depois do `close`, o `stat` devolve o tamanho real mesmo antes de o arquivo chegar ao Telegram (o `put` com confirmação funciona). O usuário comum vê `/` como `/<login>`. Enviar com o mesmo nome substitui o arquivo. Nomes com espaço, colchetes e acento são aceitos.
+  * **Config** (`config.json`, fora do Git): `save_destination` (`pasta`/`nebula`/`ambos`), `sftp_host`, `sftp_port` (2222), `sftp_user`, `sftp_password`, `sftp_remote_dir` (`/MANGAS [PT-BR]`), `sftp_send` (`ambos`/`cbz`/`pasta`), `sftp_keep_local`.
+  * **`process_manga`:** com `nebula`, `base_drive_dir` vira `remote_storage.staging_dir()` (`/content/MANGAS [PT-BR] (envio SFTP)` no Colab, `DATA_DIR/...` no PC). Depois do CBZ, `after_translation` envia as páginas e o `leitor.html` (sem `cache/`) para `<remote_dir>/<nome> [PT-BR]/` e o CBZ para `<remote_dir>/`. O resultado vai em `result["upload"]`. Falha nunca derruba a tradução e a cópia local fica. Com `sftp_keep_local=false`, apaga só o que foi enviado e mantém o cache.
+  * **Segurança:** a chave do servidor é aceita na primeira conexão e guardada em `DATA_DIR/.sftp_known_hosts`; se mudar, a conexão é recusada (`_TOFU`, nada de `AutoAddPolicy` puro). Erros viram mensagens em português sem credenciais. A senha não volta em `/api/sftp/test` e o campo da UI fica vazio (vazio = mantém a salva).
+  * **Rotas** (`studio/sftp_routes.py`, Blueprint): `POST /api/sftp/test` e `POST /api/sftp/upload` (obra da Biblioteca, com `is_path_allowed`). As duas passam pelo portão da v0.8.9. A pasta de envio entra em `_allowed_roots` e na varredura da Biblioteca.
+  * **UI:** seção "Onde salvar" em Configurações (`static/js/sftp.js`) e "Mais > Enviar ao NebulaFTP" nos cards traduzidos.
+  * **Dependência:** `paramiko` em `requirements-desktop.txt`, no `pip install` do Colab e em `hiddenimports` do spec.
+* **Testes:** `tests/test_remote_storage.py` sobe um servidor SFTP de verdade (paramiko) que, como o NebulaFTP, não cria pastas intermediárias. Cobre envio completo, `cache/` ignorado, só CBZ, senha errada, troca da chave do servidor, servidor desligado, apagar a cópia local só depois de um envio confirmado, e as rotas.
+* **Limite:** no Colab, `127.0.0.1` é o próprio Colab. O NebulaFTP no PC de casa só é alcançado com porta liberada mais DNS dinâmico, Tailscale, ou NebulaFTP numa VPS.
 
 ### A11. Proteções da auditoria de segurança (v0.8.9, `studio/security_guard.py`)
 * **Sintoma:** a auditoria (skill security-audit, perfil quick, commit `8dee259`) confirmou cinco problemas. Quase todos terminavam no mesmo ponto: alguém de fora conseguia ler as chaves de `/api/config`.

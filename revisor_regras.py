@@ -25,6 +25,8 @@ HONORIFICS = {"san", "kun", "sama", "chan", "senpai", "sensei", "dono", "tan", "
 LONG_RATIO = 1.3      # tolerância: o diagramador ainda reduz a letra um pouco
 LONG_MIN_EXTRA = 10   # e balão pequeno não é marcado por 2-3 letras a mais
 
+SEVERITY = {"recusa": 0, "cjk": 1, "longa": 2, "nome": 3, "genero": 4, "sem_traducao": 5}
+
 LABELS = {
     "longa": "tradução longa demais para o balão",
     "cjk": "sobrou japonês/chinês/coreano",
@@ -52,6 +54,19 @@ def _uses_name(trans_fold, pt_name):
     return not toks or any(f" {t} " in trans_fold for t in toks)
 
 
+CJK_HONORIFICS = ("さん", "くん", "君", "ちゃん", "様", "さま", "先輩", "せんぱい", "先生", "殿", "씨", "님")
+
+
+def _single_char_name_cited(name, orig):
+    name = str(name or "").strip()
+    text = str(orig or "")
+    if not name:
+        return False
+    if re.sub(r"[\W_]+", "", text) == name:
+        return True
+    return any(name + h in text for h in CJK_HONORIFICS)
+
+
 def name_problems(orig, trans, ficha, mentions_fn=None, normalize_fn=None):
     """Personagens citados no original cujo nome PT não aparece na tradução."""
     out = []
@@ -61,9 +76,15 @@ def name_problems(orig, trans, ficha, mentions_fn=None, normalize_fn=None):
     norm_orig = normalize_fn(orig) if normalize_fn else fold(orig).strip()
     for p in ficha.get("personagens") or []:
         key = normalize_fn(p.get("original")) if normalize_fn else fold(p.get("original")).strip()
-        if not key or (len(key) < 2 and not CJK_RE.search(key)):  # nome japonês pode ter 1 ideograma
+        if not key:
             continue
-        if mentions_fn:
+        if len(key) < 2:
+            # Nome de 1 ideograma (楓, 優, 空) também é palavra comum (優しい = gentil): só conta como
+            # citação com honorífico logo depois ou quando o balão é só o nome.
+            if not (CJK_RE.search(key) and _single_char_name_cited(p.get("original"), orig)):
+                continue
+            cited = True
+        elif mentions_fn:
             cited = mentions_fn(key, norm_orig)
         else:
             cited = key in norm_orig if CJK_RE.search(key) else f" {key} " in f" {norm_orig} "
@@ -112,9 +133,9 @@ def check_bubble(orig, trans, max_chars=None, ficha=None, mentions_fn=None, norm
         except (TypeError, ValueError):
             pass
     for nome in name_problems(orig, t, ficha, mentions_fn, normalize_fn):
-        probs.append(("nome", f"deveria usar o nome '{nome}'"))
+        probs.append(("nome", f"possível: a fala cita '{nome}' e a tradução não usa esse nome"))
     for nome in gender_problems(t, ficha):
-        probs.append(("genero", f"gênero de '{nome}' trocado"))
+        probs.append(("genero", f"possível: artigo/tratamento de '{nome}' no gênero errado"))
     return probs
 
 
@@ -128,9 +149,18 @@ def scan(items, ficha=None, mentions_fn=None, normalize_fn=None):
             continue
         seen.add(orig)
         probs = check_bubble(orig, it.get("trans"), it.get("max_chars"), ficha, mentions_fn, normalize_fn)
+        if probs and probs[0][0] == "sem_traducao" and kept_as_drawn(orig):
+            continue
         if probs:
             flagged.append(dict(it, orig=orig, problemas=probs))
+    flagged.sort(key=lambda it: min(SEVERITY.get(c, 9) for c, _ in it["problemas"]))  # sort estável
     return flagged
+
+
+def kept_as_drawn(orig):
+    """Balão curto só com letras latinas ("KIRARA!", "OK", "HUG!!") fica igual de propósito."""
+    t = str(orig or "").strip()
+    return bool(t) and not CJK_RE.search(t) and len(t) <= 12 and len(t.split()) <= 2
 
 
 def is_improvement(old_probs, new_probs):

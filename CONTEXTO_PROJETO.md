@@ -127,8 +127,10 @@ O sistema é dividido em submódulos cooperativos:
     * `cjk`: sobrou japonês, chinês ou coreano;
     * `recusa`: `REFUSAL_RE`;
     * `sem_traducao`: o balão ficou sem tradução válida;
-    * `nome`: o original cita um personagem da ficha (`ficha_obra.mentions`, que aceita nome japonês de 1 ideograma) e nenhuma parte do nome PT aparece (honoríficos ignorados);
+    * `nome`: o original cita um personagem da ficha (`ficha_obra.mentions`) e nenhuma parte do nome PT aparece (honoríficos ignorados). Nome de **1 ideograma** (楓, 優, 空) também é palavra comum (優しい = gentil): só conta com honorífico logo depois (さん, くん, 君, ちゃん, 様, 先輩, 先生, 殿, 씨, 님) ou quando o balão é só o nome;
     * `genero`: artigo ou tratamento do gênero contrário logo antes do nome PT, comparado sem acento.
+  * `nome` e `genero` vão ao revisor como **"possível: ..."**, para manter a fala atual continuar sendo uma opção real.
+  * **Ordem e limite:** os marcados são ordenados por gravidade (recusa, cjk, longa, nome, genero, sem_traducao) antes do corte de `revisor_max_baloes`. `sem_traducao` é ignorado em balão curto só com letras latinas ("KIRARA!", "OK", até 12 caracteres e 2 palavras), que fica igual de propósito.
   * **`revisor_llm.py`:**
     * o **revisor** usa o `revisor_model` (ou o `lider_model`, `gpt-oss-120b`), com cópia isolada do motor (`lider_capitulo.make_call_fn`). Contexto limpo: vê só original, tradução, `max_chars` e problemas, sem a ficha;
     * a **ponte**: o **escritor** (o motor normal) recebe a sugestão com o bloco da ficha e decide o `final`;
@@ -139,6 +141,8 @@ O sistema é dividido em submódulos cooperativos:
   * **Desligar:** `"revisor": false` ou `MANGA_REVISOR=0`. Sem IA (`engine_type is None`), só registra o aviso no log.
 * **Testes:** `tests/test_revisor.py` cobre:
   * cada critério e as tolerâncias;
+  * nome de 1 ideograma só com honorífico (優しいね e 空が青い não são marcados);
+  * balão latino curto ignorado e ordem por gravidade;
   * a ponte aceita só melhorias;
   * o revisor não recebe a ficha e o escritor recebe;
   * falha de cota não marca o balão como revisado;

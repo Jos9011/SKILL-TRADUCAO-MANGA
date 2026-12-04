@@ -44,11 +44,28 @@ class TestRegras(unittest.TestCase):
         self.assertEqual(rr.check_bubble("x", "É DA KAEDE", 30, FICHA, M, N), [])  # "da" + feminino = ok
         self.assertEqual(rr.check_bubble("x", "não posso mais, Kaede!", 40, FICHA, M, N), [])
 
+    def test_single_kanji_name_needs_honorific(self):
+        f = {"personagens": [{"original": "優", "pt": "Yuu", "genero": "M"},
+                             {"original": "空", "pt": "Sora", "genero": "F"}]}
+        self.assertEqual(rr.check_bubble("優しいね", "VOCÊ É TÃO GENTIL", 30, f, M, N), [])
+        self.assertEqual(rr.check_bubble("空が青い", "O CÉU ESTÁ AZUL", 30, f, M, N), [])
+        self.assertEqual(codes(rr.check_bubble("優くん!", "EI, VOCÊ!", 30, f, M, N)), ["nome"])
+        self.assertEqual(codes(rr.check_bubble("空!!", "EI!!", 30, f, M, N)), ["nome"])
+        self.assertTrue(rr.check_bubble("楓さん", "ESPERA!", 30, FICHA, M, N)[0][1].startswith("possível"))
+
+    def test_short_latin_kept_and_severity_order(self):
+        items = [{"orig": "KIRARA!", "trans": "", "page": 1},
+                 {"orig": "WHAT ARE YOU DOING HERE", "trans": "", "page": 1},
+                 {"orig": "x", "trans": "A" * 90, "max_chars": 30, "page": 2},
+                 {"orig": "y", "trans": "I can't help with that", "max_chars": 80, "page": 3}]
+        flagged = rr.scan(items)
+        self.assertEqual([f["orig"] for f in flagged], ["y", "x", "WHAT ARE YOU DOING HERE"])
+
     def test_scan_dedup_and_summary(self):
-        items = [{"orig": "a", "trans": "", "page": 1}, {"orig": "a", "trans": "", "page": 2},
+        items = [{"orig": "あ", "trans": "", "page": 1}, {"orig": "あ", "trans": "", "page": 2},
                  {"orig": "b", "trans": "OK", "page": 2, "max_chars": 20}]
         flagged = rr.scan(items)
-        self.assertEqual([f["orig"] for f in flagged], ["a"])
+        self.assertEqual([f["orig"] for f in flagged], ["あ"])
         self.assertEqual(rr.summary(flagged), "1 sem_traducao")
 
     def test_is_improvement(self):
@@ -86,12 +103,14 @@ class TestReview(unittest.TestCase):
     def test_bridge_accepts_only_improvements(self):
         def reviewer(msgs, mt):
             self.calls.append(("rev", msgs))
-            return json.dumps({"itens": [{"id": 1, "sugestao": "ESPERA, KAEDE!"}, {"id": 2, "sugestao": "CURTO"}]})
+            sug = {"楓さん": "ESPERA, KAEDE!", "長い": "CURTO"}
+            return json.dumps({"itens": [{"id": i + 1, "sugestao": sug[it["orig"]]} for i, it in enumerate(self.flagged)]})
 
         def writer(msgs, mt):
             self.calls.append(("wri", msgs))
             # aceita a 1ª; na 2ª devolve algo ainda longo e com japonês (pior): deve ser recusado
-            return json.dumps({"itens": [{"id": 1, "final": "ESPERA, KAEDE!"}, {"id": 2, "final": "C" * 70 + "です"}]})
+            fin = {"楓さん": "ESPERA, KAEDE!", "長い": "C" * 70 + "です"}
+            return json.dumps({"itens": [{"id": i + 1, "final": fin[it["orig"]]} for i, it in enumerate(self.flagged)]})
 
         accepted, rep = revisor_llm.review(self.flagged, reviewer, writer, _validate,
                                            _recheck_factory(self.flagged),

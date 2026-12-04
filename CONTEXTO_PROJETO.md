@@ -7,7 +7,7 @@
 ## 1. Identificação Geral do Projeto
 
 * **Nome do Sistema:** **Manga Studio (PT-BR)**
-* **Versão Oficial Atual:** **`v0.8.10 Beta` (`0.8.10-beta`)** / APK Android: **`v1.0.14-mobile` (versionCode 15)**
+* **Versão Oficial Atual:** **`v0.8.11 Beta` (`0.8.11-beta`)** / APK Android: **`v1.0.14-mobile` (versionCode 15)**
 * **Autor / Proprietário:** **Jos9011**
 * **Objetivo:** Plataforma completa de scanlation automatizado de alta fidelidade para mangás (japonês), manhwas (coreano), manhuas (chinês) e quadrinhos em inglês/espanhol com destino em **Português do Brasil (PT-BR)**.
 * **Repositórios Oficiais no GitHub:**
@@ -110,6 +110,42 @@ O sistema é dividido em submódulos cooperativos:
   * `_no_think()` acrescenta `/no_think` (chave oficial do Qwen3) à mensagem de sistema, ou à última do usuário, só em modelos qwen3, sem alterar a lista original.
   * `clean_answer()` remove `<think>…</think>` e descarta raciocínio sem fechamento.
   * O `qwen3:4b` atual do Ollama é o Qwen3-4B-Thinking-2507 (context length 262144, `thinking default true`): nem `think: false` nem `/no_think` desligam. O instalador agora usa `gemma3:4b`, e `pick_model` só escolhe `qwen3:4b`/`*-thinking*` se não houver outro modelo (a escolha do usuário em Configurações sempre vence).
+
+### A13. Revisor da tradução: Fase 3 da arquitetura multiagente (v0.8.11, `revisor_regras.py` + `revisor_llm.py`)
+* **Sintoma:** erros que passavam até a página pronta:
+  * fala longa demais, que saía miúda no balão;
+  * nome diferente do que está na ficha ("SENHORITA" em vez de "KAEDE");
+  * artigo do gênero errado ("o Kaede");
+  * recusa do modelo no lugar da fala.
+
+  O "Avaliar tradução" só pega esses erros quando o usuário roda à mão, depois que o capítulo está pronto.
+* **Causa:** não havia revisão entre a tradução e a diagramação. As Fases 1 (ficha e líder, v0.7.6) e 2 (contexto entre páginas, v0.8.1) estavam feitas; faltava a Fase 3 do plano.
+* **Solução:**
+  * **Onde roda:** em `process_manga`, dentro do `try` da tradução, depois do laço de páginas. Assim vale também para o que o Gemini traduziu de uma vez e para o que veio do cache. O cache salvo no `finally` já leva as correções.
+  * **`revisor_regras.py`** (só código, sem cota). Critérios:
+    * `longa`: mais de 30% acima e mais de 10 caracteres acima do `max_chars` do Agente 1, recalculado por `build_page_spatial_dossier`;
+    * `cjk`: sobrou japonês, chinês ou coreano;
+    * `recusa`: `REFUSAL_RE`;
+    * `sem_traducao`: o balão ficou sem tradução válida;
+    * `nome`: o original cita um personagem da ficha (`ficha_obra.mentions`, que aceita nome japonês de 1 ideograma) e nenhuma parte do nome PT aparece (honoríficos ignorados);
+    * `genero`: artigo ou tratamento do gênero contrário logo antes do nome PT, comparado sem acento.
+  * **`revisor_llm.py`:**
+    * o **revisor** usa o `revisor_model` (ou o `lider_model`, `gpt-oss-120b`), com cópia isolada do motor (`lider_capitulo.make_call_fn`). Contexto limpo: vê só original, tradução, `max_chars` e problemas, sem a ficha;
+    * a **ponte**: o **escritor** (o motor normal) recebe a sugestão com o bloco da ficha e decide o `final`;
+    * a versão nova só entra depois de `clean_ai_translation` mais `is_valid_translation` e de `revisor_regras.is_improvement` (não cria problema novo e resolve pelo menos um);
+    * resposta do Google de emergência é descartada;
+    * lotes de 8 balões, no máximo `revisor_max_baloes` (30) por capítulo;
+    * `cache/revisor_estado.json` guarda a tradução já revisada de cada balão, para não revisar de novo. Só entra no estado o que o revisor de fato respondeu; se a cota falhar, o balão volta na próxima vez.
+  * **Desligar:** `"revisor": false` ou `MANGA_REVISOR=0`. Sem IA (`engine_type is None`), só registra o aviso no log.
+* **Testes:** `tests/test_revisor.py` cobre:
+  * cada critério e as tolerâncias;
+  * a ponte aceita só melhorias;
+  * o revisor não recebe a ficha e o escritor recebe;
+  * falha de cota não marca o balão como revisado;
+  * o estado evita revisar duas vezes;
+  * desligado, sem IA e com limite zero;
+  * resposta do Google descartada.
+* **Pendente:** a Fase 4 (várias chaves em paralelo, um capítulo por chave, com os capítulos da mesma obra em sequência por causa da ficha).
 
 ### A12. Destino das traduções: pasta, NebulaFTP/SFTP ou os dois (v0.8.10, `remote_storage.py`)
 * **Sintoma:** o Google Drive do usuário encheu e as traduções do Colab (gravadas em `MyDrive/MANGAS [PT-BR]`) não tinham outro lugar para ir.

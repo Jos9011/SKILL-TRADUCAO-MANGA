@@ -8961,6 +8961,17 @@ def process_manga(manga_dir, target_lang="pt-BR", ocr_mode="auto", force_ocr=Fal
                     for orig, trans in zip(still_untranslated, cloud_res):
                         if trans and is_valid_translation(orig, trans):
                             cache[orig] = clean_ai_translation(trans, original_text=orig, is_adult=is_adult, src_lang=src_lang)
+
+        # Fase 3: revisor (regras marcam os balões com problema; só esses vão para a IA revisar)
+        try:
+            import revisor_llm
+            revisor_llm.run(
+                pages_data, cache, config, engine_opts, sys.modules[__name__], ficha=ficha_atual,
+                ficha_module=ficha_obra, cache_dir=cache_dir, src_lang=src_lang, is_adult=is_adult,
+                has_ai=engine_type is not None,
+                progress=(lambda m: progress_cb("translation", len(pages_data), len(pages_data), m)) if progress_cb else None)
+        except Exception as e:
+            print(f"[!] [Revisor] Etapa ignorada por erro: {e}")
     finally:
         try:
             os.makedirs(os.path.dirname(cache_file), exist_ok=True)

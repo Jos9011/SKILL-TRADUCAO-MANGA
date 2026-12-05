@@ -7,7 +7,7 @@
 ## 1. Identificação Geral do Projeto
 
 * **Nome do Sistema:** **Manga Studio (PT-BR)**
-* **Versão Oficial Atual:** **`v0.8.11 Beta` (`0.8.11-beta`)** / APK Android: **`v1.0.14-mobile` (versionCode 15)**
+* **Versão Oficial Atual:** **`v0.8.12 Beta` (`0.8.12-beta`)** / APK Android: **`v1.0.14-mobile` (versionCode 15)**
 * **Autor / Proprietário:** **Jos9011**
 * **Objetivo:** Plataforma completa de scanlation automatizado de alta fidelidade para mangás (japonês), manhwas (coreano), manhuas (chinês) e quadrinhos em inglês/espanhol com destino em **Português do Brasil (PT-BR)**.
 * **Repositórios Oficiais no GitHub:**
@@ -110,6 +110,24 @@ O sistema é dividido em submódulos cooperativos:
   * `_no_think()` acrescenta `/no_think` (chave oficial do Qwen3) à mensagem de sistema, ou à última do usuário, só em modelos qwen3, sem alterar a lista original.
   * `clean_answer()` remove `<think>…</think>` e descarta raciocínio sem fechamento.
   * O `qwen3:4b` atual do Ollama é o Qwen3-4B-Thinking-2507 (context length 262144, `thinking default true`): nem `think: false` nem `/no_think` desligam. O instalador agora usa `gemma3:4b`, e `pick_model` só escolhe `qwen3:4b`/`*-thinking*` se não houver outro modelo (a escolha do usuário em Configurações sempre vence).
+
+### A14. Diagramação sem texto fora do balão (v0.8.12, `layout_guard.py`)
+* **Sintoma** (pág. 15 do ISEKAI MESHIAMA VII Kouhen, chinês):
+  * "DA GENITÁLIA," e "O DOCUMENTO" passavam do contorno de um balão grande;
+  * "É IGUAL AO QUE O DOCUMENTO DIZ." saía com 9 px, embora o balão tivesse espaço;
+  * "É ISSO AÍ..." (texto sobre o desenho) saía com 14 px.
+* **Causa:**
+  * o balão grande é duplo (dois lobos) com uma fala só. `balloon_merge.main_lobe_info` escolhia o lobo certo, mas a regra de "balão desalinhado" (~9239) trocava `safe_cx` pelo centro da caixa do OCR, que cobre os dois lobos e cai no pescoço entre eles;
+  * o terço de baixo do balão pequeno está coberto por outro balão (perfil 110 px no meio, 24 px embaixo). O bloco ficava centrado em 0.5 e as linhas de baixo só cabiam com 9 px;
+  * coluna vertical fina sobre o desenho: a largura vinha da coluna (x1.35);
+  * nada conferia o resultado final na página.
+* **Solução:**
+  * `lobe_cut` em `process_manga`: com lobo escolhido, a regra de desalinhamento não roda;
+  * `layout_guard.best_center`: com perfil de balão, se a letra fica abaixo do mínimo da página, tenta outras alturas (0.4, 0.6, 0.3...) e fica com a maior letra;
+  * `_over_art` com caixa alta e estreita (altura > 2.5x largura): largura até 55% da altura (máx. 12% da página);
+  * `layout_guard.guard_block` depois do posicionamento: mede em `cleaned_gray` (limiar 160, pontinhos < 10 px ignorados) o trecho claro em volta do eixo de cada linha e procura o menor deslocamento (até 35% da largura em x, uma entrelinha em y). Sem saída: refaz a quebra com o perfil medido nos pixels ou 90/80/70% da largura, só se a letra ficar em pelo menos 80% do tamanho; senão centraliza no trecho claro comum. Texto sobre o desenho e balão escuro só conferem a borda da página. Erro na conferência mantém o cálculo antigo.
+* **Validação:** capítulo inteiro refeito com OCR e tradução do cache (reprodução idêntica pixel a pixel antes da mudança); ~70 falas deslocadas em 24 de 35 páginas, páginas 11, 14, 15, 19 e 20 conferidas à mão. `tests/test_layout_guard.py` (12 testes).
+* **Pendente:** "AHH..." do balão estreito da pág. 14 ainda passa um pouco do contorno; balão duplo poderia dividir a fala entre os dois lobos como o original.
 
 ### A13. Revisor da tradução: Fase 3 da arquitetura multiagente (v0.8.11, `revisor_regras.py` + `revisor_llm.py`)
 * **Sintoma:** erros que passavam até a página pronta:

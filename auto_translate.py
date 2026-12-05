@@ -66,6 +66,7 @@ from key_health import GroqTransientError
 import chapter_context  # falas das páginas anteriores no prompt
 import chapter_translator  # Gemini traduz o capítulo inteiro de uma vez
 import typography_ptbr
+import layout_guard  # conferência final: nenhuma linha no contorno do balão nem fora da página (v0.8.12)
 try:
     import rag_memory  # Memória por semelhança (RAG leve); opcional
 except Exception:
@@ -9059,6 +9060,7 @@ def process_manga(manga_dir, target_lang="pt-BR", ocr_mode="auto", force_ocr=Fal
         id_map_page, balloon_infos_page = balloon_cavity.build_balloon_map(img_cv)
         swept_bids = set()
         bid_usage_count = {}
+        guard_counts = {}  # v0.8.12: falas ajustadas pela conferência final da diagramação
         # Balão de cada fala avaliado com TODAS as falas dele (inclui balões coloridos)
         try:
             page_bids = balloon_assign.assign_balloon_ids([b["box"] for b in bubbles], id_map_page,
@@ -9202,10 +9204,13 @@ def process_manga(manga_dir, target_lang="pt-BR", ocr_mode="auto", force_ocr=Fal
 
             # Se a fala está dentro de um balão fechado exclusivo, usa a cavidade real sem rabichos
             bid = b.get("_layout_bid", 0) or b.get("_balloon_id", 0)
+            lobe_cut = False  # balão duplo: o texto foi para um lobo só (a caixa do OCR cobre os dois)
             if bid > 0 and bid in balloon_infos_page and bid_usage_count.get(bid, 0) == 1:
                 info_txt = balloon_infos_page[bid]
                 try:
-                    info_txt = balloon_merge.main_lobe_info(info_txt, b["box"])  # balão em "8": lobo principal
+                    lobe_info = balloon_merge.main_lobe_info(info_txt, b["box"])  # balão em "8": lobo principal
+                    lobe_cut = lobe_info is not info_txt
+                    info_txt = lobe_info
                 except Exception:
                     pass
                 reg = balloon_cavity.compute_safe_text_region(info_txt, pad_x=14, pad_y=12)
@@ -9236,7 +9241,9 @@ def process_manga(manga_dir, target_lang="pt-BR", ocr_mode="auto", force_ocr=Fal
             # centraliza onde o texto original estava e usa a largura que ele ocupava como piso da quebra de linha.
             ob = [float(v) for v in b["box"]]
             ocr_cx = (ob[0] + ob[2]) / 2.0
-            if band_prof and abs(safe_cx - ocr_cx) > max(12.0, 0.2 * (ob[2] - ob[0])):
+            # v0.8.12: no balão duplo a caixa do OCR cobre os dois lobos; o centro dela cai no pescoço entre eles
+            # e empurrava o texto do lobo escolhido contra o contorno ("DA GENITÁLIA,", pág. 15).
+            if band_prof and not lobe_cut and abs(safe_cx - ocr_cx) > max(12.0, 0.2 * (ob[2] - ob[0])):
                 safe_cx = ocr_cx
                 # O perfil foi medido em outro eixo: vale a largura livre nas linhas do texto original
                 free_w = balloon_assign.free_width_around(cleaned_gray, ocr_cx, ob[1], ob[3])
@@ -9250,6 +9257,10 @@ def process_manga(manga_dir, target_lang="pt-BR", ocr_mode="auto", force_ocr=Fal
                 ob = [float(v) for v in b["box"]]
                 safe_cx, safe_cy = (ob[0] + ob[2]) / 2.0, (ob[1] + ob[3]) / 2.0
                 target_w = max(40.0, (ob[2] - ob[0]) * 1.35)
+                if (ob[3] - ob[1]) > 2.5 * (ob[2] - ob[0]):
+                    # Coluna vertical estreita: em PT a fala vai na horizontal; a largura da coluna deixava a
+                    # letra miúda ("É ISSO AÍ..." com 14 px). A conferência final mantém dentro da página.
+                    target_w = max(target_w, min((ob[3] - ob[1]) * 0.55, w_img * 0.12))
                 target_h = max(28.0, (ob[3] - ob[1]) * 1.25)
                 safe_min_y, safe_max_y = safe_cy - target_h / 2.0, safe_cy + target_h / 2.0
                 band_prof = None
@@ -9263,16 +9274,27 @@ def process_manga(manga_dir, target_lang="pt-BR", ocr_mode="auto", force_ocr=Fal
             # Seleciona fonte consistente e calibra tipografia PT-BR sem colisão de acentos
             chosen_font_path = select_font_for_bubble(text)
             stroke_w_hint = 0 if is_white_bg else 2
-            font, lines, line_h = typography_ptbr.fit_text_ptbr(
-                draw, text, target_w, target_h, chosen_font_path,
-                measure_fn=measure_manga_line_width,
-                stroke_width=stroke_w_hint,
-                band_profile=band_prof,
-                page_w=w_img,
-                is_display=is_display,
-                min_line_w=min_line_w,
-                band_center=float(np.clip((safe_cy - safe_min_y) / max(1.0, safe_max_y - safe_min_y), 0.0, 1.0)),
-            )
+            def _fit(center, tw=target_w, prof=band_prof):
+                return typography_ptbr.fit_text_ptbr(
+                    draw, text, tw, target_h, chosen_font_path,
+                    measure_fn=measure_manga_line_width,
+                    stroke_width=stroke_w_hint,
+                    band_profile=prof,
+                    page_w=w_img,
+                    is_display=is_display,
+                    min_line_w=min_line_w,
+                    band_center=center,
+                )
+
+            band_c0 = float(np.clip((safe_cy - safe_min_y) / max(1.0, safe_max_y - safe_min_y), 0.0, 1.0))
+            if band_prof:
+                # v0.8.12: se o perfil obriga a letra a encolher (parte do balão coberta por outro), tenta outra altura
+                font, lines, line_h, band_c = layout_guard.best_center(
+                    _fit, band_c0, ok_size=max(14, int(round(w_img * 0.0115))))
+                if abs(band_c - band_c0) > 1e-6:
+                    safe_cy = safe_min_y + band_c * (safe_max_y - safe_min_y)
+            else:
+                font, lines, line_h = _fit(band_c0)
             if not lines:
                 continue
 
@@ -9299,7 +9321,25 @@ def process_manga(manga_dir, target_lang="pt-BR", ocr_mode="auto", force_ocr=Fal
                 start_y = 12 + (line_h / 2.0)
             elif start_y + (len(lines) - 1) * line_h + (line_h / 2.0) > h_img - 12:
                 start_y = h_img - 12 - (len(lines) - 1) * line_h - (line_h / 2.0)
-                
+
+            # v0.8.12: conferência final na página limpa (nenhuma linha no contorno nem fora da página)
+            ink_check = bool(is_white_bg and not render_white_on_dark and not b.get("_over_art"))
+
+            def _width(ln, f, _plain=ink_check):
+                return measure_manga_line_width(draw, ln, f, 0 if _plain else max(2, int(round(f.size * 0.10))))
+
+            def _refit(tw, prof):
+                return _fit(float(np.clip((safe_cy - safe_min_y) / max(1.0, safe_max_y - safe_min_y), 0.0, 1.0)),
+                            tw=tw, prof=prof)
+            try:
+                safe_cx, start_y, font, lines, line_h, guard_state = layout_guard.guard_block(
+                    cleaned_gray, safe_cx, start_y, (font, lines, line_h), _width, refit=_refit,
+                    check_ink=ink_check, y_top=safe_min_y, y_bot=safe_max_y)
+                if guard_state != "ok":
+                    guard_counts[guard_state] = guard_counts.get(guard_state, 0) + 1
+            except Exception as e_guard:
+                print(f"    [!] Conferência da diagramação falhou ({type(e_guard).__name__}); mantendo o cálculo antigo.")
+
             font_size = getattr(font, 'size', 20)
             if render_white_on_dark:
                 text_fill = (255, 255, 255)
@@ -9319,6 +9359,8 @@ def process_manga(manga_dir, target_lang="pt-BR", ocr_mode="auto", force_ocr=Fal
                 ly = start_y + (line_idx * line_h)
                 draw_manga_text_line(draw, (safe_cx, ly), line, font=font, fill=text_fill, stroke_width=stroke_w, stroke_fill=stroke_fill, anchor="mm")
                 
+        if guard_counts:
+            print(f"    [Diagramação] {img_name}: " + ", ".join(f"{k}={v}" for k, v in sorted(guard_counts.items())))
         out_file = os.path.join(temp_render_dir, os.path.splitext(img_name)[0] + ".jpg")
         img_pil.save(out_file, quality=95)
 

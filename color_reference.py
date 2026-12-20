@@ -14,6 +14,58 @@ import cv2
 from PIL import Image
 
 
+IMG_EXTS = (".webp", ".jpg", ".jpeg", ".png", ".bmp", ".avif")
+
+
+def decode_image(data):
+    """Bytes -> BGR. OpenCV primeiro; Pillow para o que o OpenCV não abre (ex.: AVIF). None se não deu."""
+    buf = np.asarray(bytearray(data), dtype=np.uint8)
+    img = cv2.imdecode(buf, cv2.IMREAD_COLOR) if buf.size else None
+    if img is not None:
+        return img
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            return cv2.cvtColor(np.array(im.convert("RGB")), cv2.COLOR_RGB2BGR)
+    except Exception:
+        return None
+
+
+def _read_path(path):
+    with open(path, "rb") as f:
+        return decode_image(f.read())
+
+
+def first_reference_image(reference_input):
+    """(imagem BGR, problema) da referência: a própria imagem, a 1ª página da pasta ou do .zip/.cbz.
+    problema é um texto curto para o log quando não deu para ler (None se deu certo)."""
+    if reference_input is None:
+        return None, "nenhuma referência informada"
+    if isinstance(reference_input, np.ndarray):
+        return reference_input, None
+    path = os.path.abspath(str(reference_input).strip().strip("\"'"))
+    if not os.path.exists(path):
+        return None, f"arquivo ou pasta não encontrado: {path}"
+    try:
+        if os.path.isdir(path):
+            files = sorted(f for f in os.listdir(path) if f.lower().endswith(IMG_EXTS))
+            if not files:
+                return None, f"a pasta não tem imagens: {path}"
+            img = _read_path(os.path.join(path, files[0]))
+        elif path.lower().endswith((".zip", ".cbz")):
+            with zipfile.ZipFile(path, "r") as zf:
+                names = sorted(n for n in zf.namelist() if n.lower().endswith(IMG_EXTS))
+                if not names:
+                    return None, f"o arquivo não tem imagens: {path}"
+                img = decode_image(zf.read(names[0]))
+        else:
+            img = _read_path(path)
+    except Exception as e:
+        return None, f"não foi possível abrir ({type(e).__name__}): {path}"
+    if img is None:
+        return None, f"formato de imagem não reconhecido: {path}"
+    return img, None
+
+
 def _extract_stats_from_bgr(img_bgr):
     """Extrai média e desvio padrão dos canais a* e b* (Lab) ignorando papel branco e nanquim preto."""
     if img_bgr is None or img_bgr.size == 0:
@@ -62,14 +114,14 @@ def extract_reference_profile(reference_input, max_samples=5):
 
     # Caso 3: Caminho em disco (arquivo ou pasta)
     elif isinstance(reference_input, str):
-        path = os.path.abspath(reference_input.strip("\"'"))
+        path = os.path.abspath(reference_input.strip().strip("\"'"))
         source_label = os.path.basename(path)
         if not os.path.exists(path):
             return None
 
         # 3.1: Pasta com páginas coloridas
         if os.path.isdir(path):
-            exts = (".webp", ".jpg", ".jpeg", ".png", ".bmp")
+            exts = IMG_EXTS
             files = [f for f in os.listdir(path) if f.lower().endswith(exts)]
             if not files:
                 return None
@@ -78,9 +130,7 @@ def extract_reference_profile(reference_input, max_samples=5):
             sampled = files[::step][:max_samples]
             for fname in sampled:
                 fpath = os.path.join(path, fname)
-                with open(fpath, "rb") as f:
-                    buf = np.asarray(bytearray(f.read()), dtype=np.uint8)
-                    img = cv2.imdecode(buf, cv2.IMREAD_COLOR)
+                img = _read_path(fpath)
                 pix = _extract_stats_from_bgr(img)
                 if pix is not None:
                     collected_pixels.append(pix)
@@ -89,14 +139,12 @@ def extract_reference_profile(reference_input, max_samples=5):
         elif path.lower().endswith((".zip", ".cbz")):
             try:
                 with zipfile.ZipFile(path, "r") as zf:
-                    exts = (".webp", ".jpg", ".jpeg", ".png", ".bmp")
+                    exts = IMG_EXTS
                     names = [n for n in zf.namelist() if n.lower().endswith(exts)]
                     step = max(1, len(names) // max_samples)
                     sampled = names[::step][:max_samples]
                     for name in sampled:
-                        with zf.open(name) as f:
-                            buf = np.asarray(bytearray(f.read()), dtype=np.uint8)
-                            img = cv2.imdecode(buf, cv2.IMREAD_COLOR)
+                        img = decode_image(zf.read(name))
                         pix = _extract_stats_from_bgr(img)
                         if pix is not None:
                             collected_pixels.append(pix)
@@ -105,9 +153,7 @@ def extract_reference_profile(reference_input, max_samples=5):
 
         # 3.3: Imagem avulsa (capa ou character sheet)
         elif os.path.isfile(path):
-            with open(path, "rb") as f:
-                buf = np.asarray(bytearray(f.read()), dtype=np.uint8)
-                img = cv2.imdecode(buf, cv2.IMREAD_COLOR)
+            img = _read_path(path)
             pix = _extract_stats_from_bgr(img)
             if pix is not None:
                 collected_pixels.append(pix)

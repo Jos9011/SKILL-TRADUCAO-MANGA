@@ -27,5 +27,6 @@
   "lider_model": "openai/gpt-oss-120b",
   "revisor": true,
   "revisor_max_baloes": 30,
+  "color_reference_parts": true,
   "ntfy_topic": ""
 }

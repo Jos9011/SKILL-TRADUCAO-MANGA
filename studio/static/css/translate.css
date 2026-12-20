@@ -67,6 +67,7 @@
 .option-card { min-width: 0; }
 .option-help { font-size: 12.5px; color: var(--tone); margin-top: 6px; }
 #color-reference-container input { margin-top: 8px; font-size: 13px; }
+.color-ref-row { margin-top: 8px; display: flex; gap: 8px; flex-wrap: wrap; }
 .selection-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding-top: 18px; border-top: 1px solid var(--rule); }
 .selection-actions .spacer { flex: 1; }
 

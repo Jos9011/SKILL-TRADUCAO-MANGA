@@ -98,7 +98,7 @@ async function startColorizeOnly() {
 // COLORIZE ALREADY TRANSLATED MANGA DIRECTLY FROM LIBRARY
 async function colorizeExistingManga(path, cleanName, firstImg) {
   const askRef = prompt(
-    `Colorizar mangá já traduzido:\n"${cleanName}"\n\nDeseja indicar o caminho de uma pasta ou imagem COLORIDA como referência de cores?\n(Ex: outro capítulo colorido ou capa. Deixe em branco para colorização automática normal):`,
+    `Colorizar mangá já traduzido:\n"${cleanName}"\n\nDeseja indicar o caminho de uma pasta ou imagem COLORIDA como referência de cores?\n(Ou deixe em branco e use o botão \"Escolher imagem de referência\" na tela Traduzir.)\n(Ex: outro capítulo colorido ou capa. Deixe em branco para colorização automática normal):`,
     ""
   );
   if (askRef === null) return; // cancelado

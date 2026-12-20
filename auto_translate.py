@@ -9005,15 +9005,13 @@ def process_manga(manga_dir, target_lang="pt-BR", ocr_mode="auto", force_ocr=Fal
 
     # 4. Diagramação e Inpainting
     print(f"[*] Iniciando limpeza profissional de balões e diagramação...")
-    ref_profile = None
+    ref_profile, color_hints_fn = None, None
     if colorize and color_reference:
         try:
-            import color_reference as cr_mod
-            ref_profile = cr_mod.extract_reference_profile(color_reference)
-            if ref_profile:
-                print(f"[+] Referência cromática ativa para colorização: {ref_profile.get('source')}")
+            import color_hints  # v0.8.13: referência por partes (cabelo, olhos, roupa) + tom geral
+            ref_profile, color_hints_fn = color_hints.prepare(color_reference, config)
         except Exception as e_rf:
-            print(f"[!] Aviso: Falha ao carregar referência cromática: {e_rf}")
+            print(f"[!] Referência de cores NÃO usada ({type(e_rf).__name__}: {e_rf})")
 
     for idx, p in enumerate(tqdm(pages_data, desc="Diagramação", unit="pág")):
         if progress_cb:
@@ -9041,7 +9039,13 @@ def process_manga(manga_dir, target_lang="pt-BR", ocr_mode="auto", force_ocr=Fal
                 if progress_cb:
                     try: progress_cb("colorize", idx + 1, len(pages_data), f"Colorindo página {idx + 1}/{len(pages_data)} com IA...")
                     except Exception: pass
-                img_cv = manga_colorizer.colorize_cv2(img_cv, reference=ref_profile)
+                page_hints = None
+                if color_hints_fn:
+                    try:
+                        page_hints = color_hints_fn(img_cv)
+                    except Exception as e_hint:
+                        print(f"    [!] Dicas de cor ignoradas na página {idx + 1}: {e_hint}")
+                img_cv = manga_colorizer.colorize_cv2(img_cv, reference=ref_profile, hints=page_hints)
             except Exception as e_col:
                 print(f"[!] Aviso: Falha na colorização da página {idx + 1}: {e_col}")
 

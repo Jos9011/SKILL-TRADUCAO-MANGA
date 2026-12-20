@@ -85,8 +85,9 @@ def natural_sort_key(s):
     return [int(text) if text.isdigit() else text.lower() for text in re.split(r"(\d+)", s)]
 
 
-def colorize_cv2(img_bgr, session=None, max_size=None, preserve_lineart=True, reference=None):
-    """Coloriza uma imagem OpenCV BGR com preservação de nanquim e gestão de memória."""
+def colorize_cv2(img_bgr, session=None, max_size=None, preserve_lineart=True, reference=None, hints=None):
+    """Coloriza uma imagem OpenCV BGR com preservação de nanquim e gestão de memória.
+    hints: [(máscara, (B, G, R))] de color_hints.page_hints (referência por partes, v0.8.13)."""
     if session is None:
         session = get_session()
 
@@ -117,6 +118,9 @@ def colorize_cv2(img_bgr, session=None, max_size=None, preserve_lineart=True, re
     th, tw = gray_norm.shape
     inp = np.zeros((1, 5, th, tw), dtype=np.float32)
     inp[0, 0, :, :] = gray_norm
+    if hints:
+        import color_hints
+        inp[0, 1:, :h, :w] = color_hints.hint_tensor(hints, (h, w))
 
     outputs = session.run(["rgb"], {"input": inp})
     out_rgb = outputs[0][0, :, :h, :w]
@@ -130,7 +134,10 @@ def colorize_cv2(img_bgr, session=None, max_size=None, preserve_lineart=True, re
     if scale != 1.0:
         out_bgr = cv2.resize(out_bgr, (orig_w, orig_h), interpolation=cv2.INTER_CUBIC)
 
-    if reference is not None:
+    if hints:
+        import color_hints
+        out_bgr = color_hints.apply_hint_colors(out_bgr, hints)
+    elif reference is not None:  # sem dicas por parte: só o tom geral da referência
         try:
             import color_reference
             prof = reference if isinstance(reference, dict) else color_reference.extract_reference_profile(reference)
@@ -144,7 +151,8 @@ def colorize_cv2(img_bgr, session=None, max_size=None, preserve_lineart=True, re
     return out_bgr
 
 
-def colorize_image(image_input, output_path=None, session=None, max_size=None, preserve_lineart=True, reference=None):
+def colorize_image(image_input, output_path=None, session=None, max_size=None, preserve_lineart=True, reference=None,
+                   hints_fn=None):
     """Coloriza imagem a partir de arquivo, PIL.Image ou numpy array."""
     is_path = isinstance(image_input, str)
     if is_path:
@@ -160,8 +168,10 @@ def colorize_image(image_input, output_path=None, session=None, max_size=None, p
     else:
         raise TypeError("Entrada deve ser caminho de arquivo, PIL.Image ou numpy.ndarray")
 
+    hints = hints_fn(img_bgr) if hints_fn else None
     colored_bgr = colorize_cv2(
-        img_bgr, session=session, max_size=max_size, preserve_lineart=preserve_lineart, reference=reference
+        img_bgr, session=session, max_size=max_size, preserve_lineart=preserve_lineart, reference=reference,
+        hints=hints
     )
 
     if output_path:
@@ -177,8 +187,10 @@ def colorize_image(image_input, output_path=None, session=None, max_size=None, p
     return colored_bgr
 
 
-def colorize_manga_folder(input_dir, output_dir=None, progress_cb=None, max_size=None, preserve_lineart=True, reference=None):
-    """Processa em lote todas as imagens de um diretório de mangá com limpeza periódica de VRAM."""
+def colorize_manga_folder(input_dir, output_dir=None, progress_cb=None, max_size=None, preserve_lineart=True, reference=None,
+                          cfg=None):
+    """Processa em lote todas as imagens de um diretório de mangá com limpeza periódica de VRAM.
+    cfg: configuração com as chaves de IA (liga a referência por partes, color_hints.py)."""
     import gc
 
     input_dir = os.path.abspath(input_dir.strip("\"'"))
@@ -200,15 +212,15 @@ def colorize_manga_folder(input_dir, output_dir=None, progress_cb=None, max_size
     t_start = time.time()
     session = get_session()
 
-    ref_profile = None
-    if reference is not None:
+    ref_profile, hints_fn = None, None
+    if isinstance(reference, dict):
+        ref_profile = reference
+    elif reference is not None:
         try:
-            import color_reference
-            ref_profile = reference if isinstance(reference, dict) else color_reference.extract_reference_profile(reference)
-            if ref_profile:
-                print(f"[+] Referência cromática ativa: {ref_profile.get('source')}")
-        except Exception:
-            pass
+            import color_hints
+            ref_profile, hints_fn = color_hints.prepare(reference, cfg)
+        except Exception as e:
+            print(f"[!] Referência de cores NÃO usada ({type(e).__name__}: {e})")
 
     print(f"[*] Iniciando colorização de {total} páginas:\n    Origem: {input_dir}\n    Destino: {output_dir}")
 
@@ -229,6 +241,7 @@ def colorize_manga_folder(input_dir, output_dir=None, progress_cb=None, max_size
                 max_size=max_size,
                 preserve_lineart=preserve_lineart,
                 reference=ref_profile,
+                hints_fn=hints_fn,
             )
         except Exception as ex:
             print(f"[!] Erro ao colorir {fname}: {ex}")

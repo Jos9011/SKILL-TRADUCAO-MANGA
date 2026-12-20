@@ -80,6 +80,7 @@ import job_control
 import security_guard  # Host/origem do pedido, nomes de upload e arquivos servidos (v0.8.9)
 import remote_storage  # destino das traduções: pasta, SFTP/NebulaFTP ou os dois (v0.8.10)
 import sftp_routes
+import color_ref_routes  # botão "Escolher imagem de referência" (v0.8.13)
 
 job_ctrl = job_control.JobController()
 
@@ -94,8 +95,8 @@ app.jinja_env.auto_reload = True
 try:
     from version import __version__, __version_name__, get_version_info
 except Exception:
-    __version__ = "0.8.12-beta"
-    __version_name__ = "v0.8.12 Beta"
+    __version__ = "0.8.13-beta"
+    __version_name__ = "v0.8.13 Beta"
 
 APP_VERSION = __version__
 APP_VERSION_NAME = __version_name__
@@ -194,6 +195,7 @@ def _forbidden():
     return jsonify({"success": False, "error": "Caminho fora das pastas de mangás permitidas."}), 403
 
 app.register_blueprint(sftp_routes.make_blueprint(lambda: auto_translate.load_config(), is_path_allowed, DATA_DIR))
+app.register_blueprint(color_ref_routes.make_blueprint(DATA_DIR))
 
 @app.context_processor
 def inject_version():
@@ -1488,7 +1490,8 @@ def api_start_translation():
                 res = manga_colorizer.colorize_manga_folder(
                     manga_path,
                     progress_cb=progress_callback,
-                    reference=color_reference
+                    reference=color_reference,
+                    cfg=auto_translate.load_config({"provider": provider}) if color_reference else None
                 )
                 with job_lock:
                     if not res or not res.get("success"):

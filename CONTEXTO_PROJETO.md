@@ -7,7 +7,7 @@
 ## 1. Identificação Geral do Projeto
 
 * **Nome do Sistema:** **Manga Studio (PT-BR)**
-* **Versão Oficial Atual:** **`v0.8.12 Beta` (`0.8.12-beta`)** / APK Android: **`v1.0.14-mobile` (versionCode 15)**
+* **Versão Oficial Atual:** **`v0.8.13 Beta` (`0.8.13-beta`)** / APK Android: **`v1.0.17-mobile` (versionCode 18)**
 * **Autor / Proprietário:** **Jos9011**
 * **Objetivo:** Plataforma completa de scanlation automatizado de alta fidelidade para mangás (japonês), manhwas (coreano), manhuas (chinês) e quadrinhos em inglês/espanhol com destino em **Português do Brasil (PT-BR)**.
 * **Repositórios Oficiais no GitHub:**
@@ -110,6 +110,19 @@ O sistema é dividido em submódulos cooperativos:
   * `_no_think()` acrescenta `/no_think` (chave oficial do Qwen3) à mensagem de sistema, ou à última do usuário, só em modelos qwen3, sem alterar a lista original.
   * `clean_answer()` remove `<think>…</think>` e descarta raciocínio sem fechamento.
   * O `qwen3:4b` atual do Ollama é o Qwen3-4B-Thinking-2507 (context length 262144, `thinking default true`): nem `think: false` nem `/no_think` desligam. O instalador agora usa `gemma3:4b`, e `pick_model` só escolhe `qwen3:4b`/`*-thinking*` se não houver outro modelo (a escolha do usuário em Configurações sempre vence).
+
+### A15. Referência de cores por parte (v0.8.13, `color_hints.py`)
+* **Sintoma:** com uma referência de cabelo loiro, a página saiu com cabelo branco e tons pálidos; às vezes a referência nem era usada e nada avisava.
+* **Causa:** `color_reference.py` só calcula média/desvio de a*, b* da referência INTEIRA e puxa a página toda para esse tom. A cor de cada parte continuava escolhida pelo modelo. Caminho digitado errado ou imagem que o OpenCV não abre (AVIF) era ignorado calado; não havia como escolher a imagem por botão.
+* **Solução:**
+  * O modelo `manga-colorization-v2` tem 5 canais de entrada: cinza + dica RGB em [-1, 1] + máscara (conferido rodando o ONNX: com a máscara 1 e uma cor, a área vai para essa cor). O sistema mandava a dica sempre zerada.
+  * `color_hints.build_palette`: a IA Vision (Gemini -> Groq -> OpenRouter, `make_vision_fn`) aponta [y, x] de cada parte na referência; a cor é a mediana dos pixels em volta (sem traço), não palpite da IA.
+  * `color_hints.page_hints`: por página, a IA aponta as partes; `region_from_point` pega a área fechada pelo traço (`LineRegions`, limiar adaptativo), engrossando o traço em passos (`GAP_STEPS` 2/4/7/11 px) para fechar pontas abertas de mechas. Área > 22% da página = vazou: vira um disco pequeno. Traço nunca recebe cor.
+  * `manga_colorizer.colorize_cv2(..., hints=)`: dica nos canais 1-4 e depois `apply_hint_colors` leva a*, b* de cada região até a cor da referência (força 0.95), mantendo o L do modelo (cor clara sobe o L até a metade). Com dicas, o tom geral da referência não é aplicado por cima.
+  * `color_hints.prepare` é usado por `process_manga` e `colorize_manga_folder` (o "Só colorir" passa `cfg`). O log diz `Referência de cores NÃO usada: <motivo>` ou `Referência por partes: N parte(s)`.
+  * Botão "Escolher imagem de referência": `studio/color_ref_routes.py` (`/api/color_reference/upload`, só imagem que o sistema abre, até 25 MB, nome seguro, salva em `<dados>/referencias_cor/`) + `static/js/color_ref.js`.
+  * Custo: 1 pedido de IA Vision por página + 1 pela referência. Falha ou recusa (+18) = página colorida como antes. `"color_reference_parts": false` desliga.
+* Testes: `tests/test_color_hints.py` (12).
 
 ### A14. Diagramação sem texto fora do balão (v0.8.12, `layout_guard.py`)
 * **Sintoma** (pág. 15 do ISEKAI MESHIAMA VII Kouhen, chinês):

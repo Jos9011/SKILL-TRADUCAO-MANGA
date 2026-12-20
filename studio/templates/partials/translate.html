@@ -94,7 +94,12 @@
             <div class="pill-btn" onclick="setOption('colorize', true)" title="Colore as páginas com uma rede neural leve (ONNX)">Colorir páginas</div>
           </div>
           <div id="color-reference-container" style="display: none;">
-            <input type="text" id="color-reference-path" placeholder="Imagem ou pasta de referência de cores (opcional)">
+            <div class="color-ref-row">
+              <button type="button" class="btn-small" onclick="chooseColorReference()">Escolher imagem de referência</button>
+              <input type="file" id="color-reference-file" accept="image/*" style="display: none;" onchange="uploadColorReference(this)">
+            </div>
+            <input type="text" id="color-reference-path" placeholder="ou cole o caminho de uma imagem/pasta colorida (opcional)">
+            <p class="option-help" id="color-reference-status">Com uma referência, a IA marca cabelo, olhos, pele e roupa em cada página e o sistema usa as cores da referência.</p>
           </div>
         </div>
       </div>

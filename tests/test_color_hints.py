@@ -165,6 +165,24 @@ class TestPrepareAndUpload(unittest.TestCase):
             _, off = color_hints.prepare(ref, {"color_reference_parts": False}, log=lambda m: None)
             self.assertIsNone(off)
 
+    def test_stops_asking_after_repeated_misses(self):
+        ref = os.path.join(self.tmp, "ref.png")
+        cv2.imwrite(ref, _ref_image())
+        calls = {"page": 0}
+
+        def vision(b64, prompt):
+            if "COLORIDA" in prompt:
+                return json.dumps({"partes": [{"parte": "cabelo", "ponto": [500, 300]}]})
+            calls["page"] += 1
+            raise RuntimeError("página recusada")
+        logs = []
+        with mock.patch.object(color_hints, "make_vision_fn", return_value=vision):
+            _, fn = color_hints.prepare(ref, {}, log=logs.append)
+            for _ in range(6):
+                self.assertEqual(fn(_bw_page()), [])
+        self.assertEqual(calls["page"], color_hints.MAX_MISSES)
+        self.assertTrue(any("dicas de cor em 0 de 3" in m for m in logs))
+
     def test_first_image_of_folder_and_pillow_fallback(self):
         cv2.imwrite(os.path.join(self.tmp, "02.png"), _ref_image())
         img, problem = color_reference.first_reference_image(self.tmp)

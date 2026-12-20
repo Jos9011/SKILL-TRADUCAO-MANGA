@@ -1,19 +1,13 @@
 """
 color_hints.py - Referência de cores POR PARTE (v0.8.13): cabelo, olhos, pele e roupa com a cor da referência.
 
-Problema real: a referência antiga (color_reference.py) só tirava a média de cor da imagem inteira e puxava a
-página toda para esse tom. O modelo continuava escolhendo sozinho a cor de cada parte; com a referência de
-cabelo loiro, a página saiu com cabelo branco e tons pálidos.
-
-Como funciona agora:
-1. build_palette: a IA Vision aponta as partes da referência colorida (personagem + parte + um ponto);
-   a cor de cada parte é medida nos PIXELS da referência (não é palpite da IA).
-2. page_hints: em cada página P&B a IA Vision aponta onde cada parte aparece; a partir de cada ponto a área
-   fechada pelo traço é preenchida (flood fill) e vira uma região com a cor da parte.
-3. O modelo de colorização recebe essas regiões nos canais de dica (hint_tensor: RGB em [-1, 1] + máscara;
-   conferido no modelo manga-colorization-v2) e, depois, apply_hint_colors leva o tom (a*, b* do Lab) de
-   cada região até a cor da referência, mantendo a luz e a sombra que o modelo desenhou.
-Qualquer falha (sem chave, página recusada, JSON ruim) devolve [] e a página é colorida como antes.
+Antes (color_reference.py) só a média de cor da referência inteira puxava a página toda; a cor de cada parte
+continuava escolhida pelo modelo (referência de cabelo loiro -> página com cabelo branco).
+1. build_palette: a IA Vision aponta as partes na referência; a cor é medida nos PIXELS (não é palpite da IA).
+2. page_hints: em cada página P&B a IA aponta as partes; a área fechada pelo traço em volta de cada ponto vira
+   uma região com a cor da parte.
+3. hint_tensor: regiões nos canais de dica do modelo (RGB em [-1, 1] + máscara); apply_hint_colors leva o tom
+   (a*, b*) de cada região até a cor da referência, mantendo a sombra. Falha da IA = página colorida como antes.
 Regra de Ouro: Coeso, desacoplado e estritamente < 300 linhas.
 """
 
@@ -29,6 +23,7 @@ MAX_REGION_FRAC = 0.22   # região maior que isso vazou pelo traço (fundo): vir
 MIN_REGION_FRAC = 0.0004
 LINE_GRAY = 70           # abaixo disso é traço/nanquim: nunca recebe cor de dica
 HINT_STRENGTH = 0.95
+MAX_MISSES = 3          # páginas seguidas sem dicas antes de desistir no capítulo
 
 REF_PROMPT = (
     "Esta é uma imagem COLORIDA de referência de um mangá. Liste as partes coloridas importantes de cada "
@@ -88,8 +83,7 @@ def sample_color(ref_bgr, xy, win=None):
     patch = ref_bgr[max(0, y - win):y + win + 1, max(0, x - win):x + win + 1].reshape(-1, 3)
     if patch.size == 0:
         return None
-    gray = patch.mean(axis=1)
-    keep = patch[gray >= LINE_GRAY]
+    keep = patch[patch.mean(axis=1) >= LINE_GRAY]
     if len(keep) < max(4, len(patch) // 5):
         return None
     return tuple(int(v) for v in np.median(keep, axis=0))
@@ -239,8 +233,10 @@ def apply_hint_colors(color_bgr, hints, strength=HINT_STRENGTH):
                                                           interpolation=cv2.INTER_NEAREST) > 0
         alpha = cv2.GaussianBlur(m.astype(np.float32), (0, 0), 1.5) * float(strength)
         target = cv2.cvtColor(np.uint8([[bgr]]), cv2.COLOR_BGR2Lab)[0, 0].astype(np.float32)
+        shade = np.minimum(lab[:, :, 0] / max(1.0, float(target[0])), 1.0)  # sombra escura = cor mais contida
         for c in (1, 2):
-            lab[:, :, c] = lab[:, :, c] * (1.0 - alpha) + target[c] * alpha
+            want = 128.0 + (target[c] - 128.0) * shade
+            lab[:, :, c] = lab[:, :, c] * (1.0 - alpha) + want * alpha
         # cor clara (cabelo branco/loiro) não pode ficar escura só porque o modelo escureceu a área
         lift = alpha * 0.5 * (target[0] > lab[:, :, 0])
         lab[:, :, 0] = lab[:, :, 0] * (1.0 - lift) + target[0] * lift
@@ -266,10 +262,6 @@ def make_vision_fn(cfg, engine_opts=None):
     return call
 
 
-def enabled(cfg):
-    return (cfg or {}).get("color_reference_parts", True) is not False
-
-
 def prepare(reference, cfg=None, engine_opts=None, log=print):
     """Prepara a referência do capítulo: (perfil de tom geral, função de dicas por página ou None).
     Escreve no log por que a referência não pôde ser usada, em vez de ignorar calado."""
@@ -282,19 +274,26 @@ def prepare(reference, cfg=None, engine_opts=None, log=print):
         return None, None
     profile = color_reference.extract_reference_profile(reference)
     log(f"[+] Referência de cores lida: {getattr(reference, 'strip', lambda: 'imagem')()}")
-    if not enabled(cfg) or cfg is None:
+    if cfg is None or cfg.get("color_reference_parts", True) is False:
         return profile, None
     vision = make_vision_fn(cfg, engine_opts)
     palette = build_palette(ref_img, vision, log=log)
     if not palette:
         return profile, None
-    counter = {"pages": 0, "with_hints": 0}
+    st = {"pages": 0, "with_hints": 0, "misses": 0}
 
     def hints_for(img_bgr):
-        counter["pages"] += 1
+        if st["misses"] >= MAX_MISSES:  # IA recusando/sem resposta: não gasta mais tempo nem cota no capítulo
+            return []
+        st["pages"] += 1
         found = page_hints(img_bgr, palette, vision, log=log)
-        if found:
-            counter["with_hints"] += 1
+        st["with_hints"] += bool(found)
+        st["misses"] = 0 if found else st["misses"] + 1
+        if st["misses"] == MAX_MISSES:
+            log(f"[!] Referência por partes: {MAX_MISSES} páginas seguidas sem dicas; o resto do capítulo usa a "
+                "colorização normal.")
+        if st["pages"] % 10 == 0 or st["misses"] == MAX_MISSES:
+            log(f"[*] Referência por partes: dicas de cor em {st['with_hints']} de {st['pages']} página(s).")
         return found
-    hints_for.counter = counter
+    hints_for.stats = st
     return profile, hints_for

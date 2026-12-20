@@ -134,10 +134,7 @@ def colorize_cv2(img_bgr, session=None, max_size=None, preserve_lineart=True, re
     if scale != 1.0:
         out_bgr = cv2.resize(out_bgr, (orig_w, orig_h), interpolation=cv2.INTER_CUBIC)
 
-    if hints:
-        import color_hints
-        out_bgr = color_hints.apply_hint_colors(out_bgr, hints)
-    elif reference is not None:  # sem dicas por parte: só o tom geral da referência
+    if reference is not None and not hints:  # com dicas, a cor da referência entra no fim (depois do traço)  # sem dicas por parte: só o tom geral da referência
         try:
             import color_reference
             prof = reference if isinstance(reference, dict) else color_reference.extract_reference_profile(reference)
@@ -147,6 +144,9 @@ def colorize_cv2(img_bgr, session=None, max_size=None, preserve_lineart=True, re
 
     if preserve_lineart:
         out_bgr = merge_lineart(out_bgr, orig_gray)
+    if hints:
+        import color_hints
+        out_bgr = color_hints.apply_hint_colors(out_bgr, hints)
 
     return out_bgr
 

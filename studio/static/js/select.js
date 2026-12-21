@@ -209,11 +209,12 @@ function setOption(type, value) {
     const index = type === 'ocr' ? ['auto', 'rapidocr', 'mokuro', 'korean', 'ai_vision'].indexOf(value) :
                   type === 'adult' ? (value ? 0 : 1) :
                   type === 'colorize' ? (value ? 1 : 0) :
-                  ['auto', 'groq', 'ollama', 'openrouter'].indexOf(value);
+                  ['auto', 'groq', 'ollama', 'openrouter', 'sem_cota'].indexOf(value);
     if (index >= 0 && container.children[index]) {
       container.children[index].classList.add('active');
     }
   }
+  if (type === 'provider') toggleSemCota(value);
   if (type === 'colorize') {
     const refBox = document.getElementById('color-reference-container');
     if (refBox) refBox.style.display = value ? 'block' : 'none';

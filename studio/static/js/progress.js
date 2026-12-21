@@ -37,7 +37,7 @@ function pollProgress() {
           liveEngine.innerText = 'Colorizador Neural IA (ONNX / GPU)';
         } else {
           const names = { auto: 'Automático: IA local, Gemini, Groq e OpenRouter', groq: `Groq (${formatModelShortName(currentConfig.groq_model || 'qwen/qwen3.8-27b')})`,
-                          openrouter: 'OpenRouter', ollama: 'IA local (Ollama)' };
+                          openrouter: 'OpenRouter', ollama: 'IA local (Ollama)', sem_cota: 'Sem cota: Hy-MT2 7B no seu PC' };
           liveEngine.innerText = names[selectedOptions.provider] || 'IA';
         }
       }

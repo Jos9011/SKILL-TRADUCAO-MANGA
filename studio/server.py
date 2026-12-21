@@ -80,6 +80,9 @@ import job_control
 import security_guard  # Host/origem do pedido, nomes de upload e arquivos servidos (v0.8.9)
 import remote_storage  # destino das traduções: pasta, SFTP/NebulaFTP ou os dois (v0.8.10)
 import sftp_routes
+import modelo_local  # modo Sem cota: modelo Hy-MT2 no próprio PC
+import modelo_routes
+import modo_local
 
 job_ctrl = job_control.JobController()
 
@@ -194,6 +197,7 @@ def _forbidden():
     return jsonify({"success": False, "error": "Caminho fora das pastas de mangás permitidas."}), 403
 
 app.register_blueprint(sftp_routes.make_blueprint(lambda: auto_translate.load_config(), is_path_allowed, DATA_DIR))
+app.register_blueprint(modelo_routes.make_blueprint(lambda: auto_translate.load_config()))
 
 @app.context_processor
 def inject_version():
@@ -1414,6 +1418,12 @@ def api_start_translation():
         except Exception as ex:
             return jsonify({"error": f"Erro ao processar arquivo: {ex}"}), 400
 
+    sem_cota = modo_local.is_on(data) and not data.get("colorize_only")
+    if sem_cota:
+        ready, problem = modelo_local.check_ready(auto_translate.load_config(), DATA_DIR)
+        if not ready:
+            return jsonify({"error": problem}), 409
+
     first_img = data.get("first_img", "")
     if not first_img and os.path.exists(manga_path):
         imgs = [os.path.join(manga_path, f) for f in os.listdir(manga_path) if f.lower().endswith(('.jpg', '.jpeg', '.png', '.webp', '.bmp'))]
@@ -1508,6 +1518,7 @@ def api_start_translation():
                 return
 
             cfg = auto_translate.load_config({"provider": provider})
+            cfg["sem_cota_google"] = bool(data.get("sem_cota_google", True))
             res = auto_translate.process_manga(
                 manga_path,
                 ocr_mode=ocr_mode,
@@ -1529,7 +1540,9 @@ def api_start_translation():
                     job_state["status"] = "done"
                     job_state["percentage"] = 100
                     fb_cnt = int(res.get("fallback_bubbles_count", 0) or 0) if isinstance(res, dict) else 0
-                    if fb_cnt > 0:
+                    if fb_cnt > 0 and sem_cota:
+                        job_state["message"] = f"Concluído sem gastar créditos. {fb_cnt} fala(s) que o modelo não resolveu: veja o registro."
+                    elif fb_cnt > 0:
                         job_state["message"] = f"Concluído com fallback em {fb_cnt} fala(s) (cota/limite de IA atingido)."
                     else:
                         job_state["message"] = "Mangá traduzido e salvo com sucesso!"

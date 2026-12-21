@@ -63,7 +63,7 @@
   {% include "partials/player.html" %}
   {% include "partials/modals.html" %}
 
-  {% for js in ['core', 'sources', 'select', 'upload', 'job', 'progress', 'library', 'quotas', 'rules', 'settings', 'sftp', 'keys', 'profile', 'init'] %}
+  {% for js in ['core', 'sources', 'select', 'semcota', 'upload', 'job', 'progress', 'library', 'quotas', 'rules', 'settings', 'sftp', 'keys', 'profile', 'init'] %}
   <script src="/static/js/{{ js }}.js?v={{ v }}"></script>
   {% endfor %}
 </body>

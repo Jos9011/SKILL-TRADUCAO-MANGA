@@ -12,6 +12,8 @@ import time
 import urllib.error
 import urllib.request
 
+import modo_local
+
 API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}"
 DEFAULT_TEXT_MODEL = "gemini-3.1-flash-lite"
 SAFETY_OFF = [{"category": c, "threshold": "BLOCK_NONE"} for c in (
@@ -93,6 +95,7 @@ def chat(messages, cfg, state=None, max_tokens=8192, temperature=0.2, json_mode=
          sleep=time.sleep):
     """Traduz com o Gemini, trocando de chave quando uma acaba. `state` (dict) guarda as chaves esgotadas
     durante o capítulo. Levanta GeminiBlocked (conteúdo) ou GeminiQuotaExhausted (sem chaves)."""
+    modo_local.guard("Gemini")
     state = state if state is not None else {}
     exhausted = state.setdefault("gemini_text_exhausted", set())
     keys = key_pool(cfg)

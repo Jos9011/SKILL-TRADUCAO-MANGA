@@ -58,6 +58,8 @@ import balloon_cavity
 import balloon_assign
 import ocr_recover  # resgata colunas que o detector do OCR não achou
 import balloon_merge  # junta os pedaços da mesma fala (mesmo balão) antes da tradução
+import modo_local  # modo Sem cota: trava que impede pedidos às IAs de nuvem
+import tradutor_local  # modo Sem cota: Hy-MT2 7B no próprio PC
 import ollama_client  # IA local (Ollama): contexto maior, sem "pensar" em voz alta, status em cache
 import gemini_text  # Gemini como tradutor de texto (cota grátis grande)
 import quota_wait  # sem cota: esperar e continuar em vez de traduzir literal
@@ -3240,6 +3242,7 @@ def check_groq_available(api_key, model_name="qwen/qwen3.8-27b", check_telemetry
 
 def query_groq_chat(messages, model_name, api_key, temperature=0.0, max_tokens=600, timeout=45, fallback_model="openai/gpt-oss-120b", max_retries=2, engine_opts=None, allow_tpm_wait=True):
     """Executa requisição à API ultra-rápida do Groq Cloud com isolamento por chave:modelo, resiliência a TPM e tratamento de 413/oversize."""
+    modo_local.guard("Groq")
     url = "https://api.groq.com/openai/v1/chat/completions"
     api_key_clean = str(api_key or "").strip()
     if not api_key_clean:
@@ -3552,6 +3555,7 @@ def query_openrouter_chat(messages, model_name, api_key=None, temperature=0.0, m
     Executa requisição à API do OpenRouter com Pool de Chaves, rotação em cota diária/auth
     e fallback automático de modelo quando houver 429 do pool compartilhado (:free upstream).
     """
+    modo_local.guard("OpenRouter")
     engine_opts = engine_opts if engine_opts is not None else {}
     cfg_or_keys = (engine_opts.get("cfg") or {}).get("openrouter_api_keys", [])
     raw_pool = api_keys or engine_opts.get("openrouter_api_keys") or cfg_or_keys or (
@@ -3830,6 +3834,8 @@ def init_ai_translation_engine(cfg, is_adult=True):
     Inicializa o melhor motor de IA disponível com base em config.json.
     Suporta Pool de Chaves Groq/OpenRouter com verificação real de cota TPD por modelo e failover automático.
     """
+    if modo_local.is_on(cfg):
+        return tradutor_local.make_engine(cfg, DATA_DIR)
     provider = cfg.get("provider", "auto").lower()
     keys = cfg.get("openrouter_api_keys", [])
     model = cfg.get("openrouter_model", "nvidia/nemotron-3.5-lightning:free")
@@ -4746,6 +4752,8 @@ def google_translate_free(text, source_lang="auto", target_lang="pt"):
     if not text or not str(text).strip():
         return ""
     clean = str(text).strip()
+    if not modo_local.google_allowed():
+        return clean
 
     raw_sl = str(source_lang or "auto").strip()
     sl_map = {
@@ -4811,6 +4819,7 @@ def execute_translation_request(messages, engine_opts=None, is_adult=True, max_t
     Mantém isolamento estrito de chaves:modelos por provedor, trata requisições 413/oversize
     sem banir modelos e registra motivos reais quando aciona fallback de emergência.
     """
+    modo_local.guard("roteador de IAs")
     engine_opts = engine_opts if engine_opts is not None else {}
     engine_opts["_last_used_fallback"] = False
     exhausted = engine_opts.setdefault("exhausted_engines", set())
@@ -5122,6 +5131,8 @@ def translate_single_dialogue(text, engine_type=None, model_name=None, engine_op
         return sfx_res
 
     engine_opts = engine_opts if engine_opts is not None else {}
+    if engine_opts.get("active_engine") == tradutor_local.ENGINE:
+        return tradutor_local.translate_line(text, engine_opts, sys.modules[__name__], is_adult=is_adult, src_lang=src_lang)
 
     # 1. Tenta prompt adulto
     if is_adult:
@@ -5371,6 +5382,11 @@ def translate_page_dialogue(bubbles_to_trans, engine_type=None, model_name=None,
         return results
 
     needed_bubbles = tag_connected_balloons(needed_bubbles)
+
+    if engine_opts.get("active_engine") == tradutor_local.ENGINE:  # modo Sem cota: uma fala por vez, no PC
+        results.update(tradutor_local.translate_page(needed_bubbles, engine_opts, sys.modules[__name__], page_num=page_num,
+                                                     ficha=ficha, glossary=glossary, is_adult=is_adult, src_lang=src_lang))
+        return results
 
     # Agrupamento dinâmico em chunks para manter TPM por chamada bem abaixo de 8k (e evitar HTTP 413 em páginas densas)
     MAX_BUBBLES_PER_CHUNK = 10
@@ -7549,6 +7565,7 @@ class VisionSafetyBlockedError(RuntimeError):
 
 def query_gemini_vision(b64_img, prompt, cfg, engine_opts=None, timeout=60):
     """Executa OCR via Google Gemini Vision REST API com rotação de chaves e telemetria real de cota 429."""
+    modo_local.guard("Gemini")
     engine_opts = engine_opts if engine_opts is not None else {}
     raw_keys = list(cfg.get("gemini_api_keys") or [])
     if cfg.get("gemini_api_key") and cfg.get("gemini_api_key") not in raw_keys:
@@ -7685,6 +7702,7 @@ def query_groq_vision(b64_img, prompt, cfg, engine_opts=None, max_tokens=720, ti
     Executa OCR via Groq Vision com isolamento por chave:modelo, respeito a TPD/TPM/RPD,
     telemetria em tempo real e rotação round-robin sem esperar reset de 13+ min.
     """
+    modo_local.guard("Groq")
     engine_opts = engine_opts if engine_opts is not None else {}
     raw_pool = list(cfg.get("groq_api_keys") or [])
     if cfg.get("groq_api_key") and cfg.get("groq_api_key") not in raw_pool:
@@ -7891,6 +7909,7 @@ def query_groq_vision(b64_img, prompt, cfg, engine_opts=None, max_tokens=720, ti
 
 def query_openrouter_vision(b64_img, prompt, cfg, engine_opts=None, timeout=35):
     """Executa OCR via OpenRouter Vision com cascata de modelos :free, telemetria real e rotação de chaves (sem gsk_)."""
+    modo_local.guard("OpenRouter")
     engine_opts = engine_opts if engine_opts is not None else {}
     raw_pool = list(cfg.get("openrouter_api_keys") or [])
     if cfg.get("openrouter_api_key") and cfg.get("openrouter_api_key") not in raw_pool:
@@ -8045,6 +8064,7 @@ def check_ollama_vision_available(host="http://localhost:11434", custom_model=No
 
 def query_ollama_vision(b64_img, prompt, cfg, engine_opts=None, timeout=90):
     """Executa OCR via servidor Ollama com modelo multimodal (ex: Qwen2.5-VL / Gemma3 / LLaVA)."""
+    modo_local.guard("IA de visão")
     engine_opts = engine_opts if engine_opts is not None else {}
     if engine_opts.get("ollama_vision_offline"):
         raise RuntimeError("Ollama Vision indisponível.")
@@ -8533,6 +8553,10 @@ def process_manga(manga_dir, target_lang="pt-BR", ocr_mode="auto", force_ocr=Fal
     if not os.path.exists(manga_dir) or not os.path.isdir(manga_dir):
         print(f"[!] Erro: Caminho inválido ({manga_dir})")
         return False
+    same_args = dict(target_lang=target_lang, ocr_mode=ocr_mode, force_ocr=force_ocr, retranslate=retranslate, is_adult=is_adult,
+                     progress_cb=progress_cb, colorize=colorize, color_reference=color_reference)
+    if modo_local.is_on(config) and not modo_local.active():
+        return tradutor_local.run_chapter(process_manga, config, DATA_DIR, manga_dir, **same_args)
         
     manga_name = os.path.basename(manga_dir)
     clean_name = manga_name.replace(" [PT-BR]", "").replace("[PT-BR]", "").strip()
@@ -8596,6 +8620,8 @@ def process_manga(manga_dir, target_lang="pt-BR", ocr_mode="auto", force_ocr=Fal
     
     cache_dir = os.path.join(output_dir, "cache")
     os.makedirs(cache_dir, exist_ok=True)
+    if config and config.get("_respeitar_modo") and modo_local.marked(cache_dir) and not modo_local.active():
+        return process_manga(manga_dir, config=dict(config, provider=modo_local.PROVIDER), **same_args)
     
     import uuid
     import tempfile
@@ -8633,6 +8659,8 @@ def process_manga(manga_dir, target_lang="pt-BR", ocr_mode="auto", force_ocr=Fal
         if os.path.exists(cache_file):
             try: os.remove(cache_file)
             except Exception: pass
+
+    modo_local.mark(cache_dir, modo_local.active())
 
     print(f"[*] Modo OCR selecionado: {ocr_mode.upper()}")
     ocr_mode_low = str(ocr_mode or "auto").lower().strip()
@@ -8876,6 +8904,8 @@ def process_manga(manga_dir, target_lang="pt-BR", ocr_mode="auto", force_ocr=Fal
         print(f"[+] MOTOR ATIVO: OpenRouter Cloud (Nuvem) -> Modelo: '{model_name}' (Sem usar recursos do PC)")
     elif engine_type == "ollama":
         print(f"[+] MOTOR ATIVO: Ollama ({engine_opts.get('host')}) -> Modelo: '{model_name}'")
+    elif engine_type == tradutor_local.ENGINE:
+        print(f"[+] MOTOR ATIVO: Sem cota -> {model_name} no seu PC (nenhum crédito é gasto)")
     else:
         print(f"[*] Modo Fallback de Tradução Nuvem ativado (MyMemory/Google).")
 
@@ -8886,7 +8916,7 @@ def process_manga(manga_dir, target_lang="pt-BR", ocr_mode="auto", force_ocr=Fal
             chapter_texts = [b["combined_text"] for p in pages_data if not is_credits_page(p["bubbles"]) for b in p["bubbles"]]
             ficha_ctx = lider_capitulo.run_for_chapter(
                 manga_dir, clean_name, chapter_texts,
-                engine_opts if engine_type is not None else None,
+                engine_opts if engine_type not in (None, tradutor_local.ENGINE) else None,
                 execute_translation_request,
                 config=config, src_lang=src_lang, force=retranslate
             )
@@ -8969,7 +8999,7 @@ def process_manga(manga_dir, target_lang="pt-BR", ocr_mode="auto", force_ocr=Fal
             revisor_llm.run(
                 pages_data, cache, config, engine_opts, sys.modules[__name__], ficha=ficha_atual,
                 ficha_module=ficha_obra, cache_dir=cache_dir, src_lang=src_lang, is_adult=is_adult,
-                has_ai=engine_type is not None,
+                has_ai=engine_type not in (None, tradutor_local.ENGINE),
                 progress=(lambda m: progress_cb("translation", len(pages_data), len(pages_data), m)) if progress_cb else None)
         except Exception as e:
             print(f"[!] [Revisor] Etapa ignorada por erro: {e}")
@@ -9784,7 +9814,7 @@ def retranslate_with_audit_fixes(manga_dir, progress_cb=None):
     Retraduz e rediagrama o mangá aproveitando as correções aprendidas pela auto-auditoria
     sem precisar rodar OCR pesado novamente. Conclui em segundos com alta qualidade.
     """
-    cfg = load_config()
+    cfg = dict(load_config(), _respeitar_modo=True)  # capítulo feito Sem cota é refeito Sem cota
     return process_manga(manga_dir, ocr_mode="auto", force_ocr=False, retranslate=False, is_adult=True, config=cfg, progress_cb=progress_cb)
 
 def show_credits_dashboard(cfg=None):

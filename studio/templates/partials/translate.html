@@ -75,6 +75,14 @@
             <div class="pill-btn" onclick="setOption('provider', 'groq')">Groq</div>
             <div class="pill-btn" onclick="setOption('provider', 'ollama')">IA local (Ollama)</div>
             <div class="pill-btn" onclick="setOption('provider', 'openrouter')">OpenRouter</div>
+            <div class="pill-btn" onclick="setOption('provider', 'sem_cota')" title="Tradutor Hy-MT2 no seu PC: não gasta créditos">Sem cota</div>
+          </div>
+          <div id="semcota-box" style="display: none;">
+            <p class="option-help">Traduz no seu PC e não gasta créditos. Leva cerca de 3 segundos por fala.</p>
+            <p class="option-help" id="semcota-status" aria-live="polite">Verificando o modelo...</p>
+            <progress id="semcota-progress" max="100" value="0" style="display: none; width: 100%;"></progress>
+            <button class="btn-small" id="semcota-download" style="display: none;" onclick="downloadSemCota()">Baixar modelo</button>
+            <label class="option-help"><input type="checkbox" id="semcota-google" checked onchange="setSemCotaGoogle(this.checked)"> Usar o Google Tradutor se uma fala falhar</label>
           </div>
         </div>
 

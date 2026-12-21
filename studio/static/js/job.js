@@ -24,6 +24,7 @@ async function startTranslation() {
       ocr_mode: selectedOptions.ocr,
       is_adult: selectedOptions.adult,
       provider: selectedOptions.provider,
+      sem_cota_google: semCotaGoogle(),
       colorize: Boolean(selectedOptions.colorize),
       reference: refVal || null
     };

@@ -7,7 +7,7 @@
 ## 1. Identificação Geral do Projeto
 
 * **Nome do Sistema:** **Manga Studio (PT-BR)**
-* **Versão Oficial Atual:** **`v0.8.12 Beta` (`0.8.12-beta`)** / APK Android: **`v1.0.14-mobile` (versionCode 15)**
+* **Versão Oficial Atual:** **`v0.9.0 Beta` (`0.9.0-beta`)** / APK Android: **`v1.0.14-mobile` (versionCode 15)**
 * **Autor / Proprietário:** **Jos9011**
 * **Objetivo:** Plataforma completa de scanlation automatizado de alta fidelidade para mangás (japonês), manhwas (coreano), manhuas (chinês) e quadrinhos em inglês/espanhol com destino em **Português do Brasil (PT-BR)**.
 * **Repositórios Oficiais no GitHub:**
@@ -110,6 +110,14 @@ O sistema é dividido em submódulos cooperativos:
   * `_no_think()` acrescenta `/no_think` (chave oficial do Qwen3) à mensagem de sistema, ou à última do usuário, só em modelos qwen3, sem alterar a lista original.
   * `clean_answer()` remove `<think>…</think>` e descarta raciocínio sem fechamento.
   * O `qwen3:4b` atual do Ollama é o Qwen3-4B-Thinking-2507 (context length 262144, `thinking default true`): nem `think: false` nem `/no_think` desligam. O instalador agora usa `gemma3:4b`, e `pick_model` só escolhe `qwen3:4b`/`*-thinking*` se não houver outro modelo (a escolha do usuário em Configurações sempre vence).
+
+### A15. Modo "Sem cota" (v0.9.0, etapa 1 do desenho em `docs/superpowers/specs/2026-12-21-modo-sem-cota-design.md`)
+* **Para quê:** traduzir capítulos inteiros no PC, sem gastar crédito, com o Hy-MT2 7B pelo Ollama.
+* **`modo_local.py`:** `provider: "sem_cota"` roda o `process_manga` sem chaves (`sanitize`) e com uma trava (`only_local`/`guard`). Toda função que fala com Groq, OpenRouter, Gemini ou IA de visão recusa o pedido. **Função nova que chame IA de nuvem precisa de `modo_local.guard(...)` na primeira linha.** A marca `cache/sem_cota.flag` faz o "Avaliar tradução" refazer o capítulo no mesmo modo.
+* **`modelo_local.py`:** avisa antes de começar (Ollama desligado, modelo ausente, menos de 5 GB livres), baixa o modelo com clique e mede uma vez placa x processador (`modelo_local.json` na pasta de dados). Usa `modelo_local_host`, não `ollama_host`.
+* **`tradutor_local.py`:** uma fala por pedido, em `/api/generate` com `raw: true` e o molde oficial; o molde deduzido pelo Ollama descartou a fala no 1.8B. Falha: tenta sem contexto, depois Google (`sem_cota_google`). Se o Ollama cair, o capítulo para e o cache fica salvo.
+* **Líder e revisor** rodam sem IA: a ficha existente é usada e o revisor só avisa.
+* **Pendente:** teste com páginas reais; etapas 3 e 4 (gênero de quem fala, painel Personagens, revisar falas); portar para o Android.
 
 ### A14. Diagramação sem texto fora do balão (v0.8.12, `layout_guard.py`)
 * **Sintoma** (pág. 15 do ISEKAI MESHIAMA VII Kouhen, chinês):

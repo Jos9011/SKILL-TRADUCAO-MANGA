@@ -98,8 +98,8 @@ app.jinja_env.auto_reload = True
 try:
     from version import __version__, __version_name__, get_version_info
 except Exception:
-    __version__ = "0.10.0-beta"
-    __version_name__ = "v0.10.0 Beta"
+    __version__ = "0.10.1-beta"
+    __version_name__ = "v0.10.1 Beta"
 
 APP_VERSION = __version__
 APP_VERSION_NAME = __version_name__

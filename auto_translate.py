@@ -58,9 +58,11 @@ import balloon_cavity
 import balloon_assign
 import ocr_recover  # resgata colunas que o detector do OCR não achou
 import balloon_merge  # junta os pedaços da mesma fala (mesmo balão) antes da tradução
+import modelo_local  # Hy-MT2 no PC: liberar a memória no fim
 import modo_local  # modo Sem cota: trava que impede pedidos às IAs de nuvem
 import tradutor_local  # modo Sem cota: Hy-MT2 7B no próprio PC
 import escolhas_genero  # modo Sem cota: versão masculina/feminina por balão
+import auto_local  # Automático: Hy-MT2 do PC quando a nuvem fica sem cota
 import ollama_client  # IA local (Ollama): contexto maior, sem "pensar" em voz alta, status em cache
 import gemini_text  # Gemini como tradutor de texto (cota grátis grande)
 import quota_wait  # sem cota: esperar e continuar em vez de traduzir literal
@@ -3958,6 +3960,11 @@ def init_ai_translation_engine(cfg, is_adult=True):
             init_exhausted.add("openrouter")
             print(f"[!] Erro: Provedor configurado como 'openrouter', mas 'openrouter_api_keys'/'openrouter_api_key' está vazia em config.json.")
 
+    # Automático sem nuvem disponível: o Hy-MT2 do PC (modo Sem cota) vem antes do Ollama de conversa
+    if auto_local.available(cfg, DATA_DIR):
+        print("[+] Automático: sem nuvem disponível; traduzindo no seu PC com o Hy-MT2 (Sem cota).")
+        return tradutor_local.make_engine(cfg, DATA_DIR)
+
     # 3. Ollama (Remoto na Nuvem / Colab ou Local)
     host = cfg.get("ollama_host", "http://localhost:11434")
     model_pref = cfg.get("ollama_model", "")  # vazio = escolha automática (ollama_client.pick_model)
@@ -5050,7 +5057,14 @@ def execute_translation_request(messages, engine_opts=None, is_adult=True, max_t
             fb_reasons.append(f"Gemini: {ge}")
             print(f"\n[!] Gemini indisponível ({ge}).")
 
-    # 3. TENTA OLLAMA SE AINDA NÃO ESGOTADO
+    # 3. AUTOMÁTICO: Hy-MT2 no próprio PC, só para pedidos de falas (auto_local.py)
+    local = auto_local.answer(messages, engine_opts, sys.modules[__name__], DATA_DIR,
+                              dialogue_map=dialogue_map if is_batch else None, is_adult=is_adult, src_lang=src_lang)
+    if local is not None:
+        engine_opts["_last_provider_used"] = tradutor_local.ENGINE
+        return local
+
+    # TENTA OLLAMA SE AINDA NÃO ESGOTADO
     if "ollama" not in exhausted:
         host = cfg.get("ollama_host", "http://localhost:11434")
         ollama_ok, o_model = check_ollama_available(prefer_uncensored=is_adult, host=host, custom_model=cfg.get("ollama_model"))
@@ -5406,6 +5420,7 @@ def translate_page_dialogue(bubbles_to_trans, engine_type=None, model_name=None,
     if cur_chunk:
         initial_chunks.append(cur_chunk)
 
+    engine_opts["_local_ctx"] = {"ficha": ficha, "glossary": glossary}  # auto_local usa se a nuvem acabar
     n_chunks_hint = len(initial_chunks)
     chunk_lbl = f" ({n_chunks_hint} lotes)" if n_chunks_hint > 1 else ""
     print(f"[*] [Agente 1: Cartógrafo] Mapeou {len(needed_bubbles)} balões na pág {page_num}{chunk_lbl} (Leitura RTL • Payload enxuto)")
@@ -9026,6 +9041,10 @@ def process_manga(manga_dir, target_lang="pt-BR", ocr_mode="auto", force_ocr=Fal
                 update_global_translation_memory(ai_approved_cache)
         except Exception as e:
             print(f"[!] Aviso: Não foi possível salvar o cache: {e}")
+        # No Automático o Hy-MT2 é carregado aqui mesmo: solta a memória no fim (no Sem cota quem solta é o run_chapter)
+        used_local = engine_type == tradutor_local.ENGINE or (engine_opts or {}).get("_sem_cota_usado")
+        if used_local and not modo_local.active():
+            modelo_local.unload(config)
         if lider_capitulo is not None and ficha_ctx:
             try:
                 lider_capitulo.save_if_changed(ficha_ctx)

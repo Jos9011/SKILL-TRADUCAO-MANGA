@@ -6,9 +6,9 @@ source: local
 date_added: "2026-09-21"
 ---
 
-# Manga Studio v0.10.0 Beta - Tradutor & Editor de Mangás (PT-BR) 🚀
+# Manga Studio v0.10.1 Beta - Tradutor & Editor de Mangás (PT-BR) 🚀
 
-[![Versão](https://img.shields.io/badge/versão-v0.10.0--beta-brightgreen.svg)](#)
+[![Versão](https://img.shields.io/badge/versão-v0.10.1--beta-brightgreen.svg)](#)
 [![Abrir Web App Mobile no Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Jos9011/SKILL-TRADUCAO-MANGA/blob/main/Colab_Manga_WebUI.ipynb)
 [![Colorir Mangás com GPU no Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Jos9011/SKILL-TRADUCAO-MANGA/blob/main/Colab_Colorir_Manga.ipynb)
 [![Treinar IA Própria (Unsloth) no Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Jos9011/SKILL-TRADUCAO-MANGA/blob/main/Colab_Treinar_Qwen_Manga.ipynb)
@@ -116,6 +116,7 @@ Para traduzir obras adultas (+18), ecchi ou com violência sem censura e **sem e
 * **Texto solto sobre o desenho e créditos (v0.7.10):** texto fora de balão com contorno branco por cima da arte (ex.: "HERE! PJS!") não vira mais um retângulo branco: as letras são apagadas, o desenho é recomposto (inpainting) e a tradução é escrita no mesmo lugar com contorno branco. Créditos de scan ("TRANSLATED BY DOUJINS.COM", "discord.gg", "Traduzido por ...") ficam intactos, sem tradução. Palavras compostas quebradas na linha ("STATE-OF-" / "THE-ART") mantêm o hífen.
 * **Modo Sem cota (v0.9.0, `modo_local.py`, `modelo_local.py`, `tradutor_local.py`):** botão na tela Traduzir que traduz no próprio PC com o Hy-MT2 7B (Ollama), sem gastar créditos. Uma trava impede qualquer pedido ao Groq, OpenRouter e Gemini nesse modo. Precisa do Ollama ligado, de um download único de 4,6 GB (feito com clique) e de cerca de 5 GB de memória livre. O Google Tradutor só entra se uma fala falhar, e dá para desligar. Uma vez por dia o programa mede a melhor divisão entre placa de vídeo e processador (v0.9.1). Em placa AMD no Windows, crie a variável de ambiente `GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM=1` e reinicie o Ollama; sem ela a placa fica muito lenta.
 * **Masculino e feminino no Sem cota (v0.10.0, `genero_fala.py`, `escolhas_genero.py`, `studio/ficha_routes.py`):** as falas que mudam com quem fala ("cansado/cansada") ganham as duas versões. Pistas do original decidem quando existem; o resto aparece em Biblioteca > Mais > Revisar falas, onde um clique em Homem ou Mulher troca o texto e refaz só aquela página. A mesma janela guarda os personagens da obra.
+* **Automático usa o Sem cota quando a nuvem acaba (v0.10.1, `auto_local.py`):** se Gemini, Groq e OpenRouter ficarem sem cota, as falas passam para o Hy-MT2 do PC (com o Ollama aberto, o modelo baixado e memória livre). A nuvem volta sozinha quando a cota renovar. Masculino e feminino por balão e Revisar falas só valem quando o capítulo já começa sem nuvem ou no botão Sem cota.
 * **Diagramação sem texto fora do balão (v0.8.12, `layout_guard.py`):** depois de quebrar as linhas, cada fala é conferida na página já limpa: se alguma linha encosta no contorno do balão ou sai da página, o bloco é deslocado o mínimo possível; se não couber, a quebra é refeita com a largura medida nos pixels, sem deixar a letra abaixo de 80% do tamanho escolhido. Balão duplo (em "8") com uma fala centraliza o texto no lobo escolhido (antes ia contra o contorno). Balão com parte coberta por outro balão procura a altura larga em vez de encolher a letra para 9 px. Texto sobre o desenho vindo de coluna vertical fina ganha mais largura. O log mostra por página quantas falas foram ajustadas (`[Diagramação] 15.webp: moved=2`).
 * **Revisor da tradução (v0.8.11, `revisor_regras.py` + `revisor_llm.py`):** depois de traduzir e antes de diagramar, o código confere cada balão sem gastar cota e marca os que têm problema:
   * tradução bem maior que o balão;

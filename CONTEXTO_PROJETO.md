@@ -7,7 +7,7 @@
 ## 1. Identificação Geral do Projeto
 
 * **Nome do Sistema:** **Manga Studio (PT-BR)**
-* **Versão Oficial Atual:** **`v0.10.0 Beta` (`0.10.0-beta`)** / APK Android: **`v1.0.14-mobile` (versionCode 15)**
+* **Versão Oficial Atual:** **`v0.10.1 Beta` (`0.10.1-beta`)** / APK Android: **`v1.0.14-mobile` (versionCode 15)**
 * **Autor / Proprietário:** **Jos9011**
 * **Objetivo:** Plataforma completa de scanlation automatizado de alta fidelidade para mangás (japonês), manhwas (coreano), manhuas (chinês) e quadrinhos em inglês/espanhol com destino em **Português do Brasil (PT-BR)**.
 * **Repositórios Oficiais no GitHub:**
@@ -121,6 +121,7 @@ O sistema é dividido em submódulos cooperativos:
 * **Refazer uma página:** `redo_page` chama `process_manga` com `_so_paginas: [n]`, que pula a verificação do modelo, a tradução, o leitor, os avisos e o SFTP, e troca só a página e o CBZ. Tradução em andamento recusa o clique (409), e o clique em andamento recusa `/api/start`.
 * **Memória global:** fala que varia com o gênero nunca entra nela (`varying_texts`).
 * **Ainda não feito do desenho:** ajuste de quem ouve ("você está cansado/cansada") e herança entre balões ligados.
+* **Automático (v0.10.1, `auto_local.py`):** o passo 3 do roteador e a escolha inicial do motor usam o Hy-MT2 quando `provider == "auto"` e `check_ready` passa; vem antes do Ollama de conversa e da espera de cota. Só atende pedidos de falas (`dialogue_map` ou o prefixo de fala única). `OllamaParou` não derruba o capítulo: segue o caminho antigo. No meio do capítulo não roda a passada de gênero; falas que variam ficam fora da memória global. `ollama_priority: first` com Ollama ligado (Colab/Kaggle) não muda.
 * **Placa AMD no Windows:** o Ollama precisa da variável de ambiente `GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM=1` (e ser reiniciado). Sem ela o Vulkan deixa os pesos na memória do PC: um modelo de 1,8B fez 11 tokens/s em vez de 113.
 * **Líder e revisor** rodam sem IA: a ficha existente é usada e o revisor só avisa.
 * **Pendente:** opção de instalar o Hy-MT2 7B no `instalar_ia_local.ps1`; portar para o Android.

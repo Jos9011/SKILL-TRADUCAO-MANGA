@@ -36,6 +36,7 @@ function translatedCard(m) {
             <button onclick="downloadFolderZip('${p}')">Baixar ZIP</button>
             <button onclick="sendToSftp('${p}', '${name}')">Enviar ao NebulaFTP</button>
             <button onclick="colorizeExistingManga('${p}', '${name}', '${img}')">Colorir páginas</button>
+            <button onclick="openFalasModal('${p}', '${name}')">Revisar falas</button>
             <button onclick="openAuditModal('${p}', '${name}')">Avaliar tradução</button>
             <hr>
             <button class="danger" onclick="confirmDeleteManga('${p}', '${name}')">Excluir</button>

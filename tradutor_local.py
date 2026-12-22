@@ -26,6 +26,8 @@ OPTIONS = {"temperature": 0, "repeat_penalty": 1.05, "num_ctx": modelo_local.NUM
 BENCH_LINE = ("You drank a lot yesterday, and then you told everybody that you would never come back to this "
               "village again. Are you okay?")
 _GENDER = {"M": "man", "F": "woman"}
+_SPEAKER = {"M": "The speaker is a MAN (use masculine forms for the speaker).",
+            "F": "The speaker is a WOMAN (use feminine forms for the speaker)."}
 _TEMPLATE_TOKEN_RE = re.compile(r"<[|｜][^<>|｜]{1,40}[|｜]>")
 
 
@@ -59,13 +61,13 @@ def _known_terms(ficha, glossary):
     return terms
 
 
-def build_prompt(text, previous=(), ficha=None, glossary=None):
+def build_prompt(text, previous=(), ficha=None, glossary=None, speaker=None):
     """Formato oficial do Hy-MT2 para "contexto + termos", testado em 21/12/2026 com JA/KO/ZH/EN."""
     text = _one_line(text)
     previous = [p for p in map(_one_line, list(previous)[-CONTEXT_LINES:]) if p]
     here = ficha_obra.normalize_key(text)
     scene = ficha_obra.normalize_key(" ".join([*previous, text]))
-    background = ["Comic scene."]
+    background = ["Comic scene."] + ([_SPEAKER[speaker]] if speaker in _SPEAKER else [])
     pairs = []
     for orig, pt, gender in _known_names(ficha, glossary):
         key = ficha_obra.normalize_key(orig)
@@ -142,6 +144,15 @@ def translate_line(text, engine_opts, at, previous=(), ficha=None, glossary=None
     return answer if answer and at.is_valid_translation(cleaned, answer) else ""
 
 
+def translate_as(text, gender, engine_opts, at, previous=(), ficha=None, glossary=None, is_adult=True, src_lang="auto"):
+    """A fala dita por um homem ("M") ou por uma mulher ("F"). Uma tentativa e sem Google: já existe a tradução comum."""
+    cleaned = at.clean_ocr_scan_noise(str(text or "").strip(), src_lang=src_lang)
+    prompt = build_prompt(cleaned, previous, ficha, glossary, speaker=gender)
+    answer = at.clean_ai_translation(_one_line(_ask(prompt, cleaned, engine_opts)), original_text=cleaned,
+                                     is_adult=is_adult, src_lang=src_lang)
+    return answer if answer and at.is_valid_translation(cleaned, answer) else ""
+
+
 def _history(engine_opts, page_num):
     """Últimas falas originais das páginas anteriores."""
     return [o for h in engine_opts.get("_page_history") or [] if h["page"] != page_num for o, _ in h["pairs"]]
@@ -173,7 +184,8 @@ def make_engine(cfg, data_dir):
 
 def run_chapter(process, config, data_dir, manga_dir, ocr_mode="auto", **kw):
     """Roda o process_manga com a trava da nuvem ligada e sem chaves. Avisa antes se não der para começar."""
-    ok, msg = modelo_local.check_ready(config, data_dir)
+    redo_only = bool((config or {}).get("_so_paginas"))  # refazer página usa o que já foi traduzido, sem o modelo
+    ok, msg = (True, "") if redo_only else modelo_local.check_ready(config, data_dir)
     if not ok:
         raise RuntimeError(msg)
     if str(ocr_mode or "").lower().strip() in ("ai_vision", "vision", "ia_vision", "ia", "ai"):
@@ -183,4 +195,5 @@ def run_chapter(process, config, data_dir, manga_dir, ocr_mode="auto", **kw):
         with modo_local.only_local(allow_google=(config or {}).get("sem_cota_google") is not False):
             return process(manga_dir, ocr_mode=ocr_mode, config=modo_local.sanitize(config), **kw)
     finally:
-        modelo_local.unload(config)
+        if not redo_only:
+            modelo_local.unload(config)

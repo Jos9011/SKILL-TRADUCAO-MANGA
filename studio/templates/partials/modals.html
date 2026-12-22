@@ -73,3 +73,20 @@
     </div>
   </div>
 </div>
+
+<!-- Revisar falas e personagens (modo Sem cota) -->
+<div id="falas-modal" class="drive-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="falas-modal-title" onclick="if (event.target === this) closeFalasModal()">
+  <div class="drive-modal-card falas-card">
+    <div class="modal-head">
+      <h3 id="falas-modal-title">Revisar falas</h3>
+      <button type="button" class="modal-close" onclick="closeFalasModal()" aria-label="Fechar">&times;</button>
+    </div>
+    <details class="falas-obra">
+      <summary>Personagens da obra</summary>
+      <div id="falas-personagens"></div>
+    </details>
+    <div class="pill-selector" id="falas-filtro"></div>
+    <p id="falas-status" class="option-hint" role="status"></p>
+    <div id="falas-lista"></div>
+  </div>
+</div>

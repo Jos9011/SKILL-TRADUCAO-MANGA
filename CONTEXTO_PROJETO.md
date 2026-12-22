@@ -7,7 +7,7 @@
 ## 1. Identificação Geral do Projeto
 
 * **Nome do Sistema:** **Manga Studio (PT-BR)**
-* **Versão Oficial Atual:** **`v0.9.1 Beta` (`0.9.1-beta`)** / APK Android: **`v1.0.14-mobile` (versionCode 15)**
+* **Versão Oficial Atual:** **`v0.10.0 Beta` (`0.10.0-beta`)** / APK Android: **`v1.0.14-mobile` (versionCode 15)**
 * **Autor / Proprietário:** **Jos9011**
 * **Objetivo:** Plataforma completa de scanlation automatizado de alta fidelidade para mangás (japonês), manhwas (coreano), manhuas (chinês) e quadrinhos em inglês/espanhol com destino em **Português do Brasil (PT-BR)**.
 * **Repositórios Oficiais no GitHub:**
@@ -117,9 +117,13 @@ O sistema é dividido em submódulos cooperativos:
 * **`modelo_local.py`:** avisa antes de começar (Ollama desligado, modelo ausente, menos de 5 GB livres), baixa o modelo com clique e mede uma vez por dia as divisões entre placa e processador (`modelo_local.json` na pasta de dados). Usa `modelo_local_host`, não `ollama_host`.
 * **`tradutor_local.py`:** uma fala por pedido, em `/api/generate` com `raw: true` e o molde oficial; o molde deduzido pelo Ollama descartou a fala no 1.8B. Falha: tenta sem contexto, depois Google (`sem_cota_google`). Se o Ollama cair, o capítulo para e o cache fica salvo.
 * **Medição da placa (corrigida na v0.9.1):** a v0.9.0 mandava a 2ª medição sem `num_gpu`, o Ollama reaproveitava o modelo já carregado e o processador era medido duas vezes. **Sempre mandar `num_gpu` explícito.** Na RX 5600 XT (6 GB): 7,6 tokens/s no processador, 16,1 com 24 camadas na placa, 9,8 com todas.
+* **Gênero de quem fala (v0.10.0, plano em `docs/superpowers/plans/2026-12-21-genero-etapa3.md`):** `escolhas_genero.run` roda depois do laço de tradução e grava `cache/generos.json` por página e balão (`"1:2"`), com as versões M e F, quem fala e a origem da decisão (`voce`, `pista`, `pista_fraca`, `nao_sei`). `apply` troca o `translated_text` antes de diagramar. Pista forte guarda uma versão só; a outra é traduzida no clique.
+* **Refazer uma página:** `redo_page` chama `process_manga` com `_so_paginas: [n]`, que pula a verificação do modelo, a tradução, o leitor, os avisos e o SFTP, e troca só a página e o CBZ. Tradução em andamento recusa o clique (409), e o clique em andamento recusa `/api/start`.
+* **Memória global:** fala que varia com o gênero nunca entra nela (`varying_texts`).
+* **Ainda não feito do desenho:** ajuste de quem ouve ("você está cansado/cansada") e herança entre balões ligados.
 * **Placa AMD no Windows:** o Ollama precisa da variável de ambiente `GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM=1` (e ser reiniciado). Sem ela o Vulkan deixa os pesos na memória do PC: um modelo de 1,8B fez 11 tokens/s em vez de 113.
 * **Líder e revisor** rodam sem IA: a ficha existente é usada e o revisor só avisa.
-* **Pendente:** teste com páginas reais; etapas 3 e 4 (gênero de quem fala, painel Personagens, revisar falas); portar para o Android.
+* **Pendente:** opção de instalar o Hy-MT2 7B no `instalar_ia_local.ps1`; portar para o Android.
 
 ### A14. Diagramação sem texto fora do balão (v0.8.12, `layout_guard.py`)
 * **Sintoma** (pág. 15 do ISEKAI MESHIAMA VII Kouhen, chinês):

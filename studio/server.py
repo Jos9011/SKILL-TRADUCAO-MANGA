@@ -81,6 +81,7 @@ import security_guard  # Host/origem do pedido, nomes de upload e arquivos servi
 import remote_storage  # destino das traduções: pasta, SFTP/NebulaFTP ou os dois (v0.8.10)
 import sftp_routes
 import modelo_local  # modo Sem cota: modelo Hy-MT2 no próprio PC
+import ficha_routes
 import modelo_routes
 import modo_local
 
@@ -97,8 +98,8 @@ app.jinja_env.auto_reload = True
 try:
     from version import __version__, __version_name__, get_version_info
 except Exception:
-    __version__ = "0.9.1-beta"
-    __version_name__ = "v0.9.1 Beta"
+    __version__ = "0.10.0-beta"
+    __version_name__ = "v0.10.0 Beta"
 
 APP_VERSION = __version__
 APP_VERSION_NAME = __version_name__
@@ -198,6 +199,8 @@ def _forbidden():
 
 app.register_blueprint(sftp_routes.make_blueprint(lambda: auto_translate.load_config(), is_path_allowed, DATA_DIR))
 app.register_blueprint(modelo_routes.make_blueprint(lambda: auto_translate.load_config()))
+app.register_blueprint(ficha_routes.make_blueprint(lambda: auto_translate.load_config(), is_path_allowed, DATA_DIR,
+                                                   lambda: job_state.get("status") in ("running", "paused")))
 
 @app.context_processor
 def inject_version():
@@ -1418,6 +1421,8 @@ def api_start_translation():
         except Exception as ex:
             return jsonify({"error": f"Erro ao processar arquivo: {ex}"}), 400
 
+    if ficha_routes.busy():
+        return jsonify({"error": "Uma página está sendo refeita em Revisar falas. Tente de novo em alguns segundos."}), 409
     sem_cota = modo_local.is_on(data) and not data.get("colorize_only")
     if sem_cota:
         ready, problem = modelo_local.check_ready(auto_translate.load_config(), DATA_DIR)

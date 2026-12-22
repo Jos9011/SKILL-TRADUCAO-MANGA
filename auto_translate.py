@@ -60,6 +60,7 @@ import ocr_recover  # resgata colunas que o detector do OCR não achou
 import balloon_merge  # junta os pedaços da mesma fala (mesmo balão) antes da tradução
 import modo_local  # modo Sem cota: trava que impede pedidos às IAs de nuvem
 import tradutor_local  # modo Sem cota: Hy-MT2 7B no próprio PC
+import escolhas_genero  # modo Sem cota: versão masculina/feminina por balão
 import ollama_client  # IA local (Ollama): contexto maior, sem "pensar" em voz alta, status em cache
 import gemini_text  # Gemini como tradutor de texto (cota grátis grande)
 import quota_wait  # sem cota: esperar e continuar em vez de traduzir literal
@@ -8558,6 +8559,7 @@ def process_manga(manga_dir, target_lang="pt-BR", ocr_mode="auto", force_ocr=Fal
     if modo_local.is_on(config) and not modo_local.active():
         return tradutor_local.run_chapter(process_manga, config, DATA_DIR, manga_dir, **same_args)
         
+    so_paginas = set((config or {}).get("_so_paginas") or [])
     manga_name = os.path.basename(manga_dir)
     clean_name = manga_name.replace(" [PT-BR]", "").replace("[PT-BR]", "").strip()
     
@@ -8947,7 +8949,7 @@ def process_manga(manga_dir, target_lang="pt-BR", ocr_mode="auto", force_ocr=Fal
 
     # Traduz página por página com coerência narrativa e suporte a glossário
     try:
-        for p in tqdm(pages_data, desc="Tradução Contextual", unit="pág"):
+        for p in tqdm([] if so_paginas else pages_data, desc="Tradução Contextual", unit="pág"):
             _quota_page["n"] = p.get("page", 1)
             if progress_cb:
                 try: progress_cb("translation", p["page"], len(pages_data), f"Dupla de IAs: Mapeando e adaptando cena da pág {p['page']} de {len(pages_data)}")
@@ -9003,6 +9005,13 @@ def process_manga(manga_dir, target_lang="pt-BR", ocr_mode="auto", force_ocr=Fal
                 progress=(lambda m: progress_cb("translation", len(pages_data), len(pages_data), m)) if progress_cb else None)
         except Exception as e:
             print(f"[!] [Revisor] Etapa ignorada por erro: {e}")
+
+        # Modo Sem cota: versões masculina e feminina das falas que mudam com quem fala (escolhas_genero.py)
+        if engine_type == tradutor_local.ENGINE and not so_paginas:
+            escolhas_genero.run(
+                pages_data, cache, engine_opts, sys.modules[__name__], cache_dir, manga_dir=manga_dir,
+                options={"ocr_mode": ocr_mode, "is_adult": is_adult, "colorize": colorize, "color_reference": color_reference},
+                ficha=ficha_atual, glossary=glossary, is_adult=is_adult, src_lang=src_lang, progress=_quota_hook)
     finally:
         try:
             os.makedirs(os.path.dirname(cache_file), exist_ok=True)
@@ -9011,6 +9020,8 @@ def process_manga(manga_dir, target_lang="pt-BR", ocr_mode="auto", force_ocr=Fal
             # Salva novas traduções aprovadas pela IA na memória global (nunca grava fallback de emergência)
             if engine_type is not None:
                 fb_originals = (engine_opts or {}).get("_fallback_originals", set())
+                if engine_type == tradutor_local.ENGINE:
+                    fb_originals = fb_originals | escolhas_genero.varying_texts(cache_dir)
                 ai_approved_cache = {k: v for k, v in cache.items() if k not in fb_originals}
                 update_global_translation_memory(ai_approved_cache)
         except Exception as e:
@@ -9032,6 +9043,8 @@ def process_manga(manga_dir, target_lang="pt-BR", ocr_mode="auto", force_ocr=Fal
                 b["translated_text"] = cached_val
             else:
                 b["translated_text"] = ""
+    if engine_type == tradutor_local.ENGINE:
+        escolhas_genero.apply(pages_data, cache_dir)
 
     # 4. Diagramação e Inpainting
     print(f"[*] Iniciando limpeza profissional de balões e diagramação...")
@@ -9046,6 +9059,8 @@ def process_manga(manga_dir, target_lang="pt-BR", ocr_mode="auto", force_ocr=Fal
             print(f"[!] Aviso: Falha ao carregar referência cromática: {e_rf}")
 
     for idx, p in enumerate(tqdm(pages_data, desc="Diagramação", unit="pág")):
+        if so_paginas and p["page"] not in so_paginas:
+            continue
         if progress_cb:
             try: progress_cb("diagram", idx + 1, len(pages_data), f"Diagramação e Inpainting: Página {idx + 1} de {len(pages_data)}")
             except Exception: pass
@@ -9401,6 +9416,14 @@ def process_manga(manga_dir, target_lang="pt-BR", ocr_mode="auto", force_ocr=Fal
         except Exception: pass
         return False
             
+    if so_paginas:  # refez páginas de um capítulo pronto: troca só esses arquivos e o CBZ
+        for fname in rendered_files:
+            shutil.copy2(os.path.join(temp_render_dir, fname), os.path.join(output_dir, fname))
+        shutil.rmtree(temp_render_dir, ignore_errors=True)
+        cbz_path = os.path.join(base_drive_dir, f"{clean_name} [PT-BR].cbz")
+        create_cbz_archive(output_dir, cbz_path)
+        return {"success": True, "output_dir": output_dir, "cbz_path": cbz_path, "pages": sorted(so_paginas)}
+
     # 5. Criar leitor web responsivo
     create_html_reader(temp_render_dir, clean_name)
     

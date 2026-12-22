@@ -44,7 +44,8 @@ _VARIABLE_END_RE = re.compile(r"^\w{2,}(?:ad|id|os|iv|inh|ent|ern|ulh|ead)[oa]s?
 _VARIABLE = {w for base in ("pront sozinh mesm cert lind bel bonit fei louc doid bêbad grávid mort viv nu nov velh burr bob "
                             "tol fraco frac quiet fart ric ment sér séri só solteir virge promíscu safad put gostos fals limp suj "
                             "molhad mans calm fof magr gord alt baix únic própri últim primeir segund outr fil filh menin garot "
-                            "amig espos cunhad tí prim net").split() for w in (base + "o", base + "a")}
+                            "amig espos cunhad tí prim net exaust confus honest satisfeit tont atent maluc esquisit perfeit "
+                            "intrus escrav loir moren ruiv adult médic assassin inteir").split() for w in (base + "o", base + "a")}
 _SPECIAL = {"bom": "boa", "mau": "má", "nu": "nua", "cru": "crua", "um": "uma", "algum": "alguma", "nenhum": "nenhuma",
             "homem": "mulher", "rapaz": "moça", "rei": "rainha", "ator": "atriz", "herói": "heroína", "irmão": "irmã",
             "são": "sã", "cristão": "cristã", "campeão": "campeã", "chorão": "chorona", "bobão": "bobona", "ele": "ela"}
@@ -90,9 +91,12 @@ def _feminine(word):
 
 
 def differs(masc, fem):
-    """As duas versões mudam numa palavra de gênero ("cansado"/"cansada")? Trocar só a ordem ou um sinônimo não conta."""
+    """As duas versões mudam numa palavra de gênero ("cansado"/"cansada") ou trocam por outra que também
+    varia ("morto de cansaço"/"exausta")? Trocar só a ordem ou um sinônimo sem gênero não conta."""
     a, b = set(_words(masc)), set(_words(fem))
-    return any(_feminine(w) in b - a for w in a - b)
+    if any(_feminine(w) in b - a for w in a - b):
+        return True
+    return any(w.endswith(("o", "os")) and varies(w) for w in a - b) and any(w.endswith(("a", "as")) and varies(w) for w in b - a)
 
 
 def by_elimination(text, page_texts, ficha):

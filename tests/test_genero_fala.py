@@ -27,7 +27,7 @@ class TestSpeaker(unittest.TestCase):
 
 class TestVariation(unittest.TestCase):
     def test_words_that_may_vary(self):
-        for text in ("Estou tão cansado.", "Obrigada!", "Vou sozinho.", "Estou pronta.", "Que bom!", "Fiquei nu."):
+        for text in ("Estou tão cansado.", "Obrigada!", "Vou sozinho.", "Estou pronta.", "Que bom!", "Fiquei nu.", "Estou exausto."):
             self.assertTrue(gf.varies(text), text)
         for text in ("Não sei de nada.", "Corre!", "Vamos para casa.", "Tenha cuidado.", ""):
             self.assertFalse(gf.varies(text), text)
@@ -35,6 +35,8 @@ class TestVariation(unittest.TestCase):
     def test_difference_must_be_of_gender(self):
         self.assertTrue(gf.differs("Estou cansado.", "Estou cansada."))
         self.assertTrue(gf.differs("Sou um bom professor.", "Sou uma boa professora."))
+        self.assertTrue(gf.differs("Estou morto de cansaço!", "Estou exausta!"))
+        self.assertFalse(gf.differs("Estou morto de cansaço!", "Estou sem forças!"))
         self.assertFalse(gf.differs("Ele está cansado.", "Ele está cansado."))
         self.assertFalse(gf.differs("O gato fugiu.", "O gato escapou."))
 

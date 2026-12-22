@@ -5,6 +5,7 @@ Regra de Ouro: Coeso, desacoplado e estritamente < 300 linhas.
 
 import io
 import json
+import os
 import tempfile
 import unittest
 from unittest import mock
@@ -78,26 +79,45 @@ class TestDownload(unittest.TestCase):
 
 
 class TestBestOptions(unittest.TestCase):
-    def choose(self, d, cpu, gpu):
-        def speed(host, options, prompt, stop):
-            val = cpu if options == ml.CPU_ONLY else gpu
+    def choose(self, d, speeds, today="2026-12-21"):
+        """speeds: {camadas na placa: tokens/s ou erro}."""
+        seen = []
+
+        def generate(host, prompt, options, stop, **kw):
+            seen.append(options)
+            val = speeds[options["num_gpu"]]  # KeyError se não pedir a divisão de forma explícita
             if isinstance(val, Exception):
                 raise val
-            return val
-        with mock.patch.object(ml, "_speed", side_effect=speed) as sp:
-            return ml.best_options({}, d, "p", []), sp.call_count
+            return {"eval_count": val * 10, "eval_duration": 10 * 1e9}
+        with mock.patch.object(ml, "generate", side_effect=generate), mock.patch.object(ml, "_today", return_value=today):
+            return ml.best_options({}, d, "p", []), seen
 
-    def test_picks_the_fastest_and_measures_once(self):
+    def test_every_split_is_asked_explicitly(self):
+        # v0.9.0: a 2ª medição ia sem num_gpu e o Ollama reaproveitava o modelo já carregado no processador
         with tempfile.TemporaryDirectory() as d:
-            self.assertEqual(self.choose(d, 8.0, 3.0), ({"num_gpu": 0}, 2))
-            self.assertEqual(self.choose(d, 1.0, 99.0), ({"num_gpu": 0}, 0))
+            best, seen = self.choose(d, {0: 7.6, 20: 11.9, 24: 16.1, 28: 14.6, 99: 9.8})
+        self.assertEqual(best, {"num_gpu": 24})
+        self.assertEqual([o["num_gpu"] for o in seen], list(ml.GPU_LAYERS))
+        self.assertEqual({o["num_ctx"] for o in seen}, {ml.NUM_CTX})
+
+    def test_measures_once_a_day(self):
+        slow_card = {n: 3.0 for n in ml.GPU_LAYERS} | {0: 8.0}
+        fast_card = {n: 40.0 for n in ml.GPU_LAYERS} | {0: 8.0, 99: 50.0}
         with tempfile.TemporaryDirectory() as d:
-            self.assertEqual(self.choose(d, 8.0, 40.0), ({}, 2))
-            self.assertEqual(ml.saved_choice(d), {})
+            self.assertEqual(self.choose(d, slow_card)[0], {"num_gpu": 0})
+            self.assertEqual(self.choose(d, fast_card), ({"num_gpu": 0}, []))
+            self.assertEqual(self.choose(d, fast_card, today="2026-12-22")[0], {"num_gpu": 99})
+
+    def test_choice_saved_by_v090_is_measured_again(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, ml.CHOICE_FILE), "w", encoding="utf-8") as f:
+                json.dump({"modelo": ml.MODEL, "usar": "processador", "processador_tok_s": 8.1, "placa_tok_s": 8.0}, f)
+            self.assertEqual(self.choose(d, {n: 9.0 for n in ml.GPU_LAYERS} | {24: 16.0})[0], {"num_gpu": 24})
 
     def test_card_failure_keeps_the_processor(self):
         with tempfile.TemporaryDirectory() as d:
-            self.assertEqual(self.choose(d, 8.0, RuntimeError("sem memória de vídeo"))[0], {"num_gpu": 0})
+            speeds = {n: RuntimeError("sem memória de vídeo") for n in ml.GPU_LAYERS} | {0: 8.0}
+            self.assertEqual(self.choose(d, speeds)[0], {"num_gpu": 0})
 
 
 if __name__ == "__main__":

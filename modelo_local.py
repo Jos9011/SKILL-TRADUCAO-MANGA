@@ -3,12 +3,15 @@ modelo_local.py - O modelo Hy-MT2 7B do modo "Sem cota": está instalado? cabe n
 
 - status/check_ready: avisam ANTES de começar (Ollama desligado, modelo ausente, pouca RAM).
 - start_download: baixa pelo Ollama só quando o usuário clica, com andamento.
-- best_options: mede placa de vídeo e processador uma vez e guarda o mais rápido. Em placas AMD de 6 GB
-  (Vulkan) o processador pode ganhar com folga: na RX 5600 XT foram 32 contra 12 tokens/s num modelo menor.
+- best_options: mede divisões entre placa e processador uma vez por dia e usa a mais rápida. Na RX 5600 XT
+  (6 GB): 7,6 tokens/s no processador, 16,1 com 24 camadas na placa e 9,8 com todas (não cabe inteiro).
+  Em placa AMD no Windows isso exige GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM=1 no Ollama; sem a variável o
+  Vulkan deixa o modelo na memória do PC e a placa perde para o processador.
 Usa "modelo_local_host" e não "ollama_host", que pode apontar para o Colab.
 Regra de Ouro: Coeso, desacoplado e estritamente < 300 linhas.
 """
 
+import datetime
 import json
 import os
 import threading
@@ -22,6 +25,9 @@ DOWNLOAD_GB = 4.6
 MIN_FREE_RAM_GB = 5.0
 DEFAULT_HOST = "http://127.0.0.1:11434"
 CPU_ONLY = {"num_gpu": 0}
+ALL_LAYERS = 99
+GPU_LAYERS = (0, 20, 24, 28, ALL_LAYERS)  # divisões testadas; o modelo tem 33 camadas
+NUM_CTX = 2048  # um pedido leva 1 fala e 3 anteriores; 4096 só tirava espaço da placa
 CHOICE_FILE = "modelo_local.json"
 
 _lock = threading.Lock()
@@ -139,45 +145,55 @@ def start_download(cfg):
 
 
 # --- Placa de vídeo ou processador ---------------------------------------------
+def _today():
+    return datetime.date.today().isoformat()
+
+
 def saved_choice(data_dir):
-    """Opções guardadas ({} = placa, {"num_gpu": 0} = processador) ou None se ainda não mediu."""
+    """{"num_gpu": n} medido hoje, ou None. Vale por um dia: a memória livre da placa muda com o que está aberto."""
     try:
         with open(os.path.join(data_dir, CHOICE_FILE), "r", encoding="utf-8") as f:
             data = json.load(f)
-        if data.get("modelo") == MODEL:
-            return dict(CPU_ONLY) if data.get("usar") == "processador" else {}
-    except (OSError, ValueError, AttributeError):
+        if data.get("modelo") == MODEL and data.get("medido_em") == _today():
+            return {"num_gpu": int(data["num_gpu"])}
+    except (OSError, ValueError, AttributeError, KeyError, TypeError):
         pass
     return None
 
 
-def _speed(host, options, prompt, stop):
-    data = generate(host, prompt, dict(options, num_ctx=4096, num_predict=32, temperature=0), stop)
+def _speed(host, layers, prompt, stop):
+    # num_gpu sempre explícito e num_ctx igual ao da tradução: sem isso o Ollama reaproveita o que já está
+    # carregado (a v0.9.0 mediu o processador duas vezes) ou recarrega o modelo logo depois de medir.
+    data = generate(host, prompt, {"num_gpu": layers, "num_ctx": NUM_CTX, "num_predict": 40, "temperature": 0}, stop)
     secs = (data.get("eval_duration") or 0) / 1e9
     return round((data.get("eval_count") or 0) / secs, 1) if secs else 0.0
 
 
 def best_options(cfg, data_dir, prompt, stop):
-    """Mede uma vez e guarda. Se a placa falhar (memória de vídeo curta), fica no processador."""
+    """Mede as divisões placa/processador uma vez por dia e guarda a mais rápida. Falha na placa conta como zero."""
     saved = saved_choice(data_dir)
     if saved is not None:
         return saved
     host = host_from(cfg)
-    print(f"[*] [Sem cota] Primeira vez: medindo se o {MODEL_LABEL} roda melhor na placa ou no processador...")
-    cpu = _speed(host, CPU_ONLY, prompt, stop)
-    try:
-        gpu = _speed(host, {}, prompt, stop)
-    except Exception as e:
-        print(f"[*] [Sem cota] Placa de vídeo não serviu para este modelo ({e}).")
-        gpu = 0.0
-    use = "placa" if gpu > cpu else "processador"
-    print(f"[+] [Sem cota] Processador: {cpu} tokens/s | placa: {gpu} tokens/s -> usando {use}.")
+    print(f"[*] [Sem cota] Medindo a melhor divisão do {MODEL_LABEL} entre placa e processador (cerca de 1 minuto, 1 vez por dia)...")
+    speeds = {}
+    for layers in GPU_LAYERS:
+        try:
+            speeds[layers] = _speed(host, layers, prompt, stop)
+        except Exception as e:
+            if layers == 0:
+                raise
+            print(f"[*] [Sem cota] A placa não aceitou {layers} camadas ({e}).")
+            speeds[layers] = 0.0
+    best = max(speeds, key=speeds.get)  # empate: a menor quantidade na placa
+    where = "só no processador" if best == 0 else "inteiro na placa" if best >= ALL_LAYERS else f"{best} camadas na placa"
+    print(f"[+] [Sem cota] Tokens/s por camadas na placa: {speeds} -> {where}.")
     try:
         with open(os.path.join(data_dir, CHOICE_FILE), "w", encoding="utf-8") as f:
-            json.dump({"modelo": MODEL, "usar": use, "processador_tok_s": cpu, "placa_tok_s": gpu}, f, indent=2)
+            json.dump({"modelo": MODEL, "num_gpu": best, "tokens_s": speeds, "medido_em": _today()}, f, indent=2)
     except OSError as e:
         print(f"[!] [Sem cota] Não foi possível guardar a medição: {e}")
-    return {} if use == "placa" else dict(CPU_ONLY)
+    return {"num_gpu": best}
 
 
 def unload(cfg):

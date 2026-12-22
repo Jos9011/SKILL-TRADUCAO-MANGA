@@ -21,7 +21,10 @@ ENGINE = "hy_mt"
 STOP = ["<|eos|>", "<|startoftext|>", "<|extra_0|>"]
 CONTEXT_LINES = 3
 MAX_FAILS_IN_A_ROW = 3
-OPTIONS = {"temperature": 0, "repeat_penalty": 1.05, "num_ctx": 4096, "seed": 1}
+OPTIONS = {"temperature": 0, "repeat_penalty": 1.05, "num_ctx": modelo_local.NUM_CTX, "seed": 1}
+# Fala fixa e comprida para medir a velocidade: uma fala de 2 palavras não dá uma medida confiável
+BENCH_LINE = ("You drank a lot yesterday, and then you told everybody that you would never come back to this "
+              "village again. Are you okay?")
 _GENDER = {"M": "man", "F": "woman"}
 _TEMPLATE_TOKEN_RE = re.compile(r"<[|｜][^<>|｜]{1,40}[|｜]>")
 
@@ -92,9 +95,17 @@ def _ask(prompt, text, engine_opts):
     cfg, state = engine_opts.get("cfg") or {}, _state(engine_opts)
     try:
         if state["opcoes"] is None:
-            state["opcoes"] = modelo_local.best_options(cfg, engine_opts.get("data_dir") or ".", prompt, STOP)
+            state["opcoes"] = modelo_local.best_options(cfg, engine_opts.get("data_dir") or ".",
+                                                         build_prompt(BENCH_LINE), STOP)
         options = dict(OPTIONS, **state["opcoes"], num_predict=max(64, min(400, len(text) * 4)))
-        data = modelo_local.generate(modelo_local.host_from(cfg), prompt, options, STOP)
+        try:
+            data = modelo_local.generate(modelo_local.host_from(cfg), prompt, options, STOP)
+        except urllib.error.HTTPError as e:  # ex.: um jogo aberto no meio do capítulo tomou a memória da placa
+            if not state["opcoes"].get("num_gpu"):
+                raise
+            print(f"[!] [Sem cota] A placa falhou ({e}); o resto do capítulo segue no processador.")
+            state["opcoes"] = dict(modelo_local.CPU_ONLY)
+            data = modelo_local.generate(modelo_local.host_from(cfg), prompt, dict(options, **state["opcoes"]), STOP)
         state["falhas"] = 0
         return str(data.get("response") or "").strip()
     except Exception as e:

@@ -83,7 +83,7 @@ class TestLine(unittest.TestCase):
     def test_good_answer(self):
         self.assertEqual(self.run_line(["Para onde você vai?"]), "Para onde você vai?")
         opts = self.sent[0][1]
-        self.assertEqual((opts["temperature"], opts["repeat_penalty"], opts["num_ctx"], opts["num_gpu"]), (0, 1.05, 4096, 0))
+        self.assertEqual((opts["temperature"], opts["repeat_penalty"], opts["num_ctx"], opts["num_gpu"]), (0, 1.05, modelo_local.NUM_CTX, 0))
         self.assertNotIn("_fallback_originals", self.opts)
 
     def test_retries_without_context(self):
@@ -108,6 +108,14 @@ class TestLine(unittest.TestCase):
     def test_server_down_stops_instead_of_using_google(self):
         with self.assertRaises(tl.OllamaParou):
             self.run_line([urllib.error.URLError("recusado")])
+        self.google.assert_not_called()
+
+    def test_card_out_of_memory_midway_moves_to_the_processor(self):
+        self.opts["_hy_mt"] = {"falhas": 0, "opcoes": {"num_gpu": 24}, "tentadas": set()}
+        err = urllib.error.HTTPError("u", 500, "sem memória de vídeo", {}, None)
+        self.assertEqual(self.run_line([err, "Para onde você vai?"]), "Para onde você vai?")
+        self.run_line(["Outra fala."], text="Another line to translate")
+        self.assertEqual([o["num_gpu"] for _, o in self.sent], [24, 0, 0])
         self.google.assert_not_called()
 
     def test_three_errors_in_a_row_stop(self):
